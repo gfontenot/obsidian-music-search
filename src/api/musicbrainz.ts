@@ -135,20 +135,58 @@ async function waitForRequestSlot(): Promise<void> {
   if (wait > 0) await new Promise(resolve => activeWindow.setTimeout(resolve, wait));
 }
 
-async function mbFetch(url: string): Promise<unknown> {
-  await waitForRequestSlot();
-  const response = await requestUrl({
-    url,
-    headers: {
-      'User-Agent': USER_AGENT,
-      'Accept': 'application/json',
-    },
-    throw: false,
-  });
-  if (response.status < 200 || response.status >= 300) {
-    throw new Error(`MusicBrainz API error: ${response.status}`);
+/** Push every later request back, e.g. after the server asks us to slow down. */
+function delayNextRequest(ms: number): void {
+  nextRequestSlot = Math.max(nextRequestSlot, Date.now() + ms);
+}
+
+const MAX_RETRIES = 3;
+
+/** Thrown when a search is cancelled because newer input replaced it. */
+export class SearchCancelledError extends Error {
+  constructor() {
+    super('Search cancelled');
+    this.name = 'SearchCancelledError';
   }
-  return response.json;
+}
+
+function retryAfterMs(headers: Record<string, string> | undefined, attempt: number): number {
+  const header = Object.entries(headers ?? {})
+    .find(([key]) => key.toLowerCase() === 'retry-after')?.[1];
+  const seconds = header ? Number(header) : NaN;
+  const backoff = minRequestIntervalMs * 2 ** attempt;
+  return Number.isFinite(seconds) ? Math.max(seconds * 1000, backoff) : backoff;
+}
+
+/**
+ * GET a MusicBrainz URL. When MusicBrainz is overloaded it answers 503 with
+ * a Retry-After header; those requests are retried with growing delays.
+ * A cancelled `signal` stops the request before it is (re)sent.
+ */
+async function mbFetch(url: string, signal?: AbortSignal): Promise<unknown> {
+  for (let attempt = 0; ; attempt++) {
+    if (signal?.aborted) throw new SearchCancelledError();
+    await waitForRequestSlot();
+    if (signal?.aborted) throw new SearchCancelledError();
+
+    const response = await requestUrl({
+      url,
+      headers: {
+        'User-Agent': USER_AGENT,
+        'Accept': 'application/json',
+      },
+      throw: false,
+    });
+
+    if (response.status === 503 && attempt < MAX_RETRIES) {
+      delayNextRequest(retryAfterMs(response.headers, attempt));
+      continue;
+    }
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`MusicBrainz API error: ${response.status}`);
+    }
+    return response.json;
+  }
 }
 
 const LUCENE_SPECIAL = /[+\-!(){}[\]^"~*?:\\/&|]/g;
@@ -176,11 +214,11 @@ export function buildReleaseQuery(query: ReleaseSearchQuery): string {
   return parts.join(' AND ');
 }
 
-export async function searchArtists(text: string): Promise<Artist[]> {
+export async function searchArtists(text: string, signal?: AbortSignal): Promise<Artist[]> {
   const q = buildTextQuery(text);
   if (!q) return [];
   const url = `${MB_API_BASE}/artist?query=${encodeURIComponent(`artist:${q}`)}&limit=10&fmt=json`;
-  const data = await mbFetch(url) as MBArtistSearchResult;
+  const data = await mbFetch(url, signal) as MBArtistSearchResult;
   return (data.artists || []).map(a => ({
     mbid: a.id,
     name: a.name,
@@ -196,24 +234,24 @@ export async function searchArtists(text: string): Promise<Artist[]> {
  * thumbnails straight from the Cover Art Archive (see releaseGroupThumbUrl),
  * and the real cover is resolved when the release details are fetched.
  */
-export async function searchReleases(query: ReleaseSearchQuery): Promise<Release[]> {
+export async function searchReleases(query: ReleaseSearchQuery, signal?: AbortSignal): Promise<Release[]> {
   if (query.artistId && !query.text.trim()) {
-    return browseArtistReleases(query.artistId);
+    return browseArtistReleases(query.artistId, signal);
   }
 
   const lucene = buildReleaseQuery(query);
   if (!lucene) return [];
   const url = `${MB_API_BASE}/release-group?query=${encodeURIComponent(lucene)}&limit=25&fmt=json&inc=artist-credits+genres`;
-  const data = await mbFetch(url) as MBReleaseGroupSearchResult;
+  const data = await mbFetch(url, signal) as MBReleaseGroupSearchResult;
 
   return Promise.all(
     (data['release-groups'] || []).map(rg => mapMBReleaseGroup(rg, '', false))
   );
 }
 
-async function browseArtistReleases(artistId: string): Promise<Release[]> {
+async function browseArtistReleases(artistId: string, signal?: AbortSignal): Promise<Release[]> {
   const url = `${MB_API_BASE}/release-group?artist=${encodeURIComponent(artistId)}&limit=100&fmt=json&inc=artist-credits+genres`;
-  const data = await mbFetch(url) as MBReleaseGroupBrowseResult;
+  const data = await mbFetch(url, signal) as MBReleaseGroupBrowseResult;
   const releases = await Promise.all(
     (data['release-groups'] || []).map(rg => mapMBReleaseGroup(rg, '', false))
   );

@@ -59,6 +59,24 @@ describe('createDebouncedSearch', () => {
     await expect(pSlow).resolves.toEqual(['fast']);
   });
 
+  it('aborts the in-flight search when new input arrives', async () => {
+    const signals: AbortSignal[] = [];
+    const search = jest.fn((q: string, signal: AbortSignal) => {
+      signals.push(signal);
+      return q === 'first' ? new Promise<string[]>(() => {}) : Promise.resolve([q]);
+    });
+    const debounced = createDebouncedSearch(search, 100);
+
+    void debounced('first');
+    await jest.advanceTimersByTimeAsync(100);
+    expect(signals[0].aborted).toBe(false);
+
+    const p = debounced('second');
+    expect(signals[0].aborted).toBe(true);
+    await jest.advanceTimersByTimeAsync(100);
+    await expect(p).resolves.toEqual(['second']);
+  });
+
   it('rejects all waiting callers when the latest search fails', async () => {
     const debounced = createDebouncedSearch(() => Promise.reject(new Error('boom')), 100);
     const p1 = debounced('a');

@@ -32,7 +32,7 @@ export class ReleaseSuggestModal extends SuggestModal<Release> {
   private onChoose: (release: Release) => void;
   private showCovers: boolean;
   private search = createDebouncedSearch(
-    (text: string) => searchReleases({ artistId: this.artist?.mbid, text }),
+    (text: string, signal: AbortSignal) => searchReleases({ artistId: this.artist?.mbid, text }, signal),
     SEARCH_DELAY_MS,
   );
   private artistReleases?: Promise<Release[]>;

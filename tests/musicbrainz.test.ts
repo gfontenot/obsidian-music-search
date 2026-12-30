@@ -17,7 +17,7 @@
 import {
   searchReleases, searchArtists, getReleaseDetails, getEditions,
   buildTextQuery, buildReleaseQuery, releaseGroupThumbUrl, setMinRequestInterval,
-  ReleaseSearchQuery,
+  ReleaseSearchQuery, SearchCancelledError,
 } from '../src/api/musicbrainz';
 
 const q = (text: string, artistId?: string): ReleaseSearchQuery => ({ text, artistId });
@@ -760,3 +760,63 @@ describe('request throttling', () => {
   });
 });
 
+// ─── 503 retries ──────────────────────────────────────────────────────────────
+
+describe('503 handling', () => {
+  afterEach(() => setMinRequestInterval(0));
+
+  const ok = (body: unknown) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+  const busy = (headers: Record<string, string> = {}) =>
+    Promise.resolve({ ok: false, status: 503, headers, json: () => Promise.resolve({}) });
+
+  it('retries a 503 and returns the eventual success', async () => {
+    mockFetch
+      .mockImplementationOnce(() => busy())
+      .mockImplementationOnce(() => busy())
+      .mockImplementationOnce(() => ok({ artists: [{ id: 'a', name: 'A' }] }));
+
+    const artists = await searchArtists('a');
+    expect(artists.map(a => a.name)).toEqual(['A']);
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives up after 3 retries', async () => {
+    mockFetch.mockImplementation(() => busy());
+    await expect(searchArtists('a')).rejects.toThrow('MusicBrainz API error: 503');
+    expect(mockFetch).toHaveBeenCalledTimes(4);
+  });
+
+  it('waits at least as long as Retry-After before retrying', async () => {
+    const times: number[] = [];
+    mockFetch.mockImplementation(() => {
+      times.push(Date.now());
+      return times.length === 1 ? busy({ 'Retry-After': '0.1' }) : ok({ artists: [] });
+    });
+
+    await searchArtists('a');
+    expect(times[1] - times[0]).toBeGreaterThanOrEqual(95);
+  });
+
+  it('does not retry other errors', async () => {
+    mockFetch.mockImplementation(() => Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({}) }));
+    await expect(searchArtists('a')).rejects.toThrow('MusicBrainz API error: 400');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops without a request when the signal is already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(searchArtists('a', controller.signal)).rejects.toBeInstanceOf(SearchCancelledError);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('stops retrying once the signal is aborted', async () => {
+    const controller = new AbortController();
+    mockFetch.mockImplementation(() => {
+      controller.abort();
+      return busy();
+    });
+    await expect(searchArtists('a', controller.signal)).rejects.toBeInstanceOf(SearchCancelledError);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+});

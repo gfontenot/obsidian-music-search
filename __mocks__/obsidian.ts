@@ -116,12 +116,13 @@ export function normalizePath(path: string): string {
   return path.replace(/\\/g, '/').replace(/\/+/g, '/');
 }
 
-export async function requestUrl(options: unknown): Promise<{ status: number; json: unknown; arrayBuffer: ArrayBuffer }> {
+export async function requestUrl(options: unknown): Promise<{ status: number; headers: Record<string, string>; json: unknown; arrayBuffer: ArrayBuffer }> {
   const url = typeof options === 'string' ? options : (options as { url: string }).url;
   const headers = typeof options === 'string' ? undefined : (options as { headers?: Record<string, string> }).headers;
   const response = await fetch(url, { headers });
   const status = response.status ?? (response.ok !== false ? 200 : 400);
   let json: unknown;
   try { json = await response.json(); } catch { json = undefined; }
-  return { status, json, arrayBuffer: new ArrayBuffer(0) };
+  const responseHeaders = (response as unknown as { headers?: Record<string, string> }).headers ?? {};
+  return { status, headers: responseHeaders, json, arrayBuffer: new ArrayBuffer(0) };
 }
