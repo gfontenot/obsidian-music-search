@@ -14,9 +14,15 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-import { searchReleases, getReleaseDetails, getEditions, SearchQuery } from '../src/api/musicbrainz';
+import {
+  searchReleases, searchArtists, getReleaseDetails, getEditions,
+  buildTextQuery, buildReleaseQuery, releaseGroupThumbUrl, setMinRequestInterval,
+  ReleaseSearchQuery,
+} from '../src/api/musicbrainz';
 
-const q = (artist: string, release = ''): SearchQuery => ({ artist, release });
+const q = (text: string, artistId?: string): ReleaseSearchQuery => ({ text, artistId });
+
+beforeAll(() => setMinRequestInterval(0));
 
 const mockFetch = jest.fn();
 global.fetch = mockFetch;
@@ -127,7 +133,7 @@ describe('searchReleases', () => {
       '/release-group': { 'release-groups': [RELEASE_GROUP], count: 1, offset: 0 },
     });
 
-    const results = await searchReleases(q('Radiohead', 'OK Computer'));
+    const results = await searchReleases(q('OK Computer'));
     expect(results).toHaveLength(1);
     const r = results[0];
     expect(r.mbid).toBe('rg-001');
@@ -202,36 +208,46 @@ describe('searchReleases', () => {
     expect(r.artist).toBe('Artist A & Artist B');
   });
 
-  it('populates cover art URL when available', async () => {
-    mockFetch.mockImplementation((url: string) => {
-      if (url.includes('/release-group') && !url.includes('coverartarchive')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ 'release-groups': [RELEASE_GROUP], count: 1, offset: 0 }),
-        });
-      }
-      if (url.includes('coverartarchive.org')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({
-            images: [{ front: true, image: 'https://example.com/full.jpg', thumbnails: { large: 'https://example.com/large.jpg', small: 'https://example.com/small.jpg' } }],
-          }),
-        });
-      }
-      return Promise.resolve({ ok: false });
-    });
-
-    const [r] = await searchReleases(q('Radiohead'));
-    expect(r.coverUrl).toBe('https://example.com/large.jpg');
-  });
-
-  it('leaves coverUrl empty when cover art is unavailable', async () => {
+  it('does not fetch cover art per result (the picker loads thumbnails itself)', async () => {
     setupFetch({
       '/release-group': { 'release-groups': [RELEASE_GROUP], count: 1, offset: 0 },
     });
 
     const [r] = await searchReleases(q('Radiohead'));
     expect(r.coverUrl).toBe('');
+    const calledUrls = mockFetch.mock.calls.map(c => c[0] as string);
+    expect(calledUrls.some(u => u.includes('coverartarchive.org'))).toBe(false);
+  });
+
+  it('searches release groups by title across all artists', async () => {
+    setupFetch({ '/release-group': { 'release-groups': [], count: 0, offset: 0 } });
+    await searchReleases(q('OK Computer'));
+    const url = decodeURIComponent(mockFetch.mock.calls[0][0] as string);
+    expect(url).toContain('query=releasegroup:(OK Computer*)');
+    expect(url).not.toContain('arid:');
+  });
+
+  it('scopes the search to an artist when artistId is given', async () => {
+    setupFetch({ '/release-group': { 'release-groups': [], count: 0, offset: 0 } });
+    await searchReleases(q('OK', 'artist-001'));
+    const url = decodeURIComponent(mockFetch.mock.calls[0][0] as string);
+    expect(url).toContain('query=arid:artist-001 AND releasegroup:(OK*)');
+  });
+
+  it("browses the artist's release groups, newest first, when text is empty", async () => {
+    const older = { ...RELEASE_GROUP, id: 'rg-old', 'first-release-date': '1993-02-22' };
+    const newer = { ...RELEASE_GROUP, id: 'rg-new', 'first-release-date': '2000-10-02' };
+    setupFetch({ '/release-group?artist=': { 'release-groups': [older, newer] } });
+
+    const results = await searchReleases(q('', 'artist-001'));
+    expect(mockFetch.mock.calls[0][0]).toContain('/release-group?artist=artist-001');
+    expect(results.map(r => r.mbid)).toEqual(['rg-new', 'rg-old']);
+  });
+
+  it('returns no results and makes no request for empty text without an artist', async () => {
+    const results = await searchReleases(q('   '));
+    expect(results).toEqual([]);
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it('throws on API error', async () => {
@@ -638,3 +654,109 @@ describe('getEditions', () => {
     });
   });
 });
+
+// ─── query building ───────────────────────────────────────────────────────────
+
+describe('buildTextQuery', () => {
+  it('wildcards the last (possibly half-typed) word', () => {
+    expect(buildTextQuery('ok comp')).toBe('(ok comp*)');
+  });
+
+  it('collapses extra whitespace', () => {
+    expect(buildTextQuery('  ok   computer ')).toBe('(ok computer*)');
+  });
+
+  it('returns an empty string for blank input', () => {
+    expect(buildTextQuery('   ')).toBe('');
+  });
+
+  it('escapes Lucene special characters', () => {
+    expect(buildTextQuery('AC/DC')).toBe('(AC\\/DC*)');
+    expect(buildTextQuery('sigur rós: ()')).toBe('(sigur rós\\: \\(\\)*)');
+  });
+});
+
+describe('buildReleaseQuery', () => {
+  it('combines artist id and title', () => {
+    expect(buildReleaseQuery({ artistId: 'a1', text: 'kid a' })).toBe('arid:a1 AND releasegroup:(kid a*)');
+  });
+
+  it('uses only the title when no artist is given', () => {
+    expect(buildReleaseQuery({ text: 'kid a' })).toBe('releasegroup:(kid a*)');
+  });
+});
+
+describe('releaseGroupThumbUrl', () => {
+  it('points at the Cover Art Archive front thumbnail', () => {
+    expect(releaseGroupThumbUrl('rg-001')).toBe('https://coverartarchive.org/release-group/rg-001/front-250');
+  });
+});
+
+// ─── searchArtists ────────────────────────────────────────────────────────────
+
+describe('searchArtists', () => {
+  it('maps artist results', async () => {
+    setupFetch({
+      '/artist?': {
+        artists: [{
+          id: 'artist-001',
+          name: 'Nirvana',
+          disambiguation: '90s US grunge band',
+          type: 'Group',
+          country: 'US',
+          'life-span': { begin: '1987-01-01' },
+        }],
+      },
+    });
+
+    const [a] = await searchArtists('nirv');
+    expect(a).toEqual({
+      mbid: 'artist-001',
+      name: 'Nirvana',
+      disambiguation: '90s US grunge band',
+      type: 'Group',
+      country: 'US',
+      beginYear: '1987',
+    });
+    expect(decodeURIComponent(mockFetch.mock.calls[0][0] as string)).toContain('query=artist:(nirv*)');
+  });
+
+  it('fills missing optional fields with empty strings', async () => {
+    setupFetch({ '/artist?': { artists: [{ id: 'x', name: 'X' }] } });
+    const [a] = await searchArtists('x');
+    expect(a).toEqual({ mbid: 'x', name: 'X', disambiguation: '', type: '', country: '', beginYear: '' });
+  });
+
+  it('makes no request for blank input', async () => {
+    expect(await searchArtists('  ')).toEqual([]);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('throws on API error', async () => {
+    mockFetch.mockResolvedValue({ ok: false, status: 503, statusText: 'Service Unavailable' });
+    await expect(searchArtists('x')).rejects.toThrow('MusicBrainz API error: 503');
+  });
+});
+
+// ─── rate limiting ────────────────────────────────────────────────────────────
+
+describe('request throttling', () => {
+  afterEach(() => setMinRequestInterval(0));
+
+  it('spaces MusicBrainz requests by the minimum interval', async () => {
+    setMinRequestInterval(50);
+    setupFetch({ '/artist?': { artists: [] } });
+
+    const times: number[] = [];
+    mockFetch.mockImplementation(() => {
+      times.push(Date.now());
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ artists: [] }) });
+    });
+
+    await Promise.all([searchArtists('a'), searchArtists('b'), searchArtists('c')]);
+    expect(times).toHaveLength(3);
+    expect(times[1] - times[0]).toBeGreaterThanOrEqual(45);
+    expect(times[2] - times[1]).toBeGreaterThanOrEqual(45);
+  });
+});
+

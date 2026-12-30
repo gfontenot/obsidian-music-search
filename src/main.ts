@@ -16,10 +16,10 @@
 
 import { Notice, Plugin, TFile, TFolder, normalizePath, requestUrl } from 'obsidian';
 import { MusicSearchSettings, DEFAULT_SETTINGS, DEFAULT_NOTE_TEMPLATE, MusicSearchSettingTab } from './settings/settings';
-import { MusicSearchModal } from './views/music_search_modal';
+import { ArtistSuggestModal } from './views/artist_suggest_modal';
 import { ReleaseSuggestModal, LoadingProgressModal } from './views/release_suggest_modal';
 import { DuplicateNoteModal, DuplicateResult } from './views/duplicate_note_modal';
-import { searchReleases, getReleaseDetails, getEditions, SearchQuery } from './api/musicbrainz';
+import { getReleaseDetails, getEditions, releaseGroupThumbUrl } from './api/musicbrainz';
 import { Edition, Release } from './models/release.model';
 import { EditionSuggestModal } from './views/edition_suggest_modal';
 import { replaceVariables, getTemplateContents, makeFileName, appendCustomFields } from './utils/template';
@@ -63,21 +63,12 @@ export default class MusicSearchPlugin extends Plugin {
   }
 
   createNewReleaseNote() {
-    new MusicSearchModal(this.app, async (query: SearchQuery) => {
-      let releases: Release[];
-      try {
-        releases = await searchReleases(query);
-      } catch (err) {
-        throw new Error(`Search failed: ${errorMessage(err)}`);
-      }
-
-      if (releases.length === 0) {
-        throw new Error('No releases found. Try a different search.');
-      }
+    new ArtistSuggestModal(this.app, (choice) => {
+      const artist = choice.kind === 'artist' ? choice.artist : undefined;
 
       new ReleaseSuggestModal(
         this.app,
-        releases,
+        artist,
         (selected) => {
           const fetchAndCreate = (releaseId?: string, titleOverride?: string) => {
             void (async () => {
@@ -103,7 +94,7 @@ export default class MusicSearchPlugin extends Plugin {
               subLoading.open();
               let editions: Edition[];
               try {
-                editions = await getEditions(selected.mbid, selected.coverUrl);
+                editions = await getEditions(selected.mbid, releaseGroupThumbUrl(selected.mbid));
               } catch (err) {
                 new Notice(`Failed to fetch editions: ${errorMessage(err)}`);
                 return;

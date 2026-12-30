@@ -4,14 +4,20 @@ An [Obsidian](https://obsidian.md) plugin that searches the [MusicBrainz](https:
 
 ## Features
 
-- Search for albums, EPs, singles, and other releases by artist, title, or both
+- Search for albums, EPs, singles, and other releases with live results as you type, by artist, title, or both
 - Rich metadata: genres, tracklist, release date, cover art, MusicBrainz/Discogs/Wikipedia links
 - Optionally downloads cover art locally to your vault
 - Fully customisable note output via template variables, custom frontmatter fields, or a full template file
 
 ## Usage
 
-Open the command palette and run **Search music release**, or click the music note ribbon icon. Type an artist name, album title, or both, then select a result from the list. The plugin fetches full release details and creates a note in your configured folder.
+Open the command palette and run **Search music release**, or click the music note ribbon icon.
+
+1. **Pick an artist.** Start typing to see matching artists from MusicBrainz, or choose **Any artist** (or press Enter on an empty field) to search by title only.
+2. **Pick a release.** With an artist chosen, their releases are listed newest first; type to narrow them down. Without an artist, type a release title.
+3. **Pick an edition** (if edition selection is enabled in settings).
+
+The plugin fetches full release details and creates a note in your configured folder.
 
 ## Settings
 

@@ -87,6 +87,16 @@ export class FuzzySuggestModal<T> extends Modal {
   close() {}
 }
 
+export class SuggestModal<T> extends Modal {
+  inputEl: HTMLInputElement = document.createElement('input');
+  emptyStateText = '';
+  setPlaceholder() { return this; }
+  setInstructions() { return this; }
+  getSuggestions(_query: string): T[] | Promise<T[]> { return []; }
+  open() {}
+  close() {}
+}
+
 export class Setting {
   constructor(_containerEl: HTMLElement) {}
   setName() { return this; }

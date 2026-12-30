@@ -46,6 +46,15 @@ export interface Track {
   durationMs: number;
 }
 
+export interface Artist {
+  mbid: string;
+  name: string;
+  disambiguation: string;
+  type: string;
+  country: string;
+  beginYear: string;
+}
+
 export interface Edition {
   mbid: string;
   title: string;

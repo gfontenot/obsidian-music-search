@@ -15,15 +15,34 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import { requestUrl } from 'obsidian';
-import { Edition, Release, Track, formatDuration } from '../models/release.model';
+import { Artist, Edition, Release, Track, formatDuration } from '../models/release.model';
 
 const MB_API_BASE = 'https://musicbrainz.org/ws/2';
 const COVER_ART_BASE = 'https://coverartarchive.org';
 const USER_AGENT = 'ObsidianMusicSearch/1.0.0 (https://codeberg.org/gfontenot/obsidian-music-search)';
 
-export interface SearchQuery {
-  artist: string;
-  release: string;
+export interface ReleaseSearchQuery {
+  /** Restrict results to this artist's MBID. Omit to search all artists. */
+  artistId?: string;
+  /** Release title text. With an artistId and no text, lists the artist's releases. */
+  text: string;
+}
+
+interface MBArtistSearchResult {
+  artists: MBArtistItem[];
+}
+
+interface MBArtistItem {
+  id: string;
+  name: string;
+  disambiguation?: string;
+  type?: string;
+  country?: string;
+  'life-span'?: { begin?: string };
+}
+
+interface MBReleaseGroupBrowseResult {
+  'release-groups': MBReleaseGroupItem[];
 }
 
 interface MBReleaseGroupSearchResult {
@@ -98,7 +117,26 @@ interface MBTag {
   count: number;
 }
 
+// MusicBrainz allows roughly one request per second per client. Requests are
+// spaced out by reserving the next free slot before each fetch.
+let minRequestIntervalMs = 1000;
+let nextRequestSlot = 0;
+
+/** Test hook: change the spacing between MusicBrainz requests. */
+export function setMinRequestInterval(ms: number): void {
+  minRequestIntervalMs = ms;
+  nextRequestSlot = 0;
+}
+
+async function waitForRequestSlot(): Promise<void> {
+  const now = Date.now();
+  const wait = Math.max(0, nextRequestSlot - now);
+  nextRequestSlot = Math.max(now, nextRequestSlot) + minRequestIntervalMs;
+  if (wait > 0) await new Promise(resolve => activeWindow.setTimeout(resolve, wait));
+}
+
 async function mbFetch(url: string): Promise<unknown> {
+  await waitForRequestSlot();
   const response = await requestUrl({
     url,
     headers: {
@@ -113,22 +151,79 @@ async function mbFetch(url: string): Promise<unknown> {
   return response.json;
 }
 
-function buildLuceneQuery(query: SearchQuery): string {
+const LUCENE_SPECIAL = /[+\-!(){}[\]^"~*?:\\/&|]/g;
+
+/**
+ * Turn free text into a Lucene term group that tolerates a half-typed last
+ * word: "ok comp" becomes (ok comp*).
+ */
+export function buildTextQuery(text: string): string {
+  const tokens = text
+    .trim()
+    .split(/\s+/)
+    .map(t => t.replace(LUCENE_SPECIAL, '\\$&'))
+    .filter(Boolean);
+  if (tokens.length === 0) return '';
+  tokens[tokens.length - 1] += '*';
+  return `(${tokens.join(' ')})`;
+}
+
+export function buildReleaseQuery(query: ReleaseSearchQuery): string {
   const parts: string[] = [];
-  if (query.artist.trim()) parts.push(`artist:"${query.artist.trim()}"`);
-  if (query.release.trim()) parts.push(`releasegroup:"${query.release.trim()}"`);
+  if (query.artistId) parts.push(`arid:${query.artistId}`);
+  const text = buildTextQuery(query.text);
+  if (text) parts.push(`releasegroup:${text}`);
   return parts.join(' AND ');
 }
 
-export async function searchReleases(query: SearchQuery): Promise<Release[]> {
-  const encoded = encodeURIComponent(buildLuceneQuery(query));
-  const url = `${MB_API_BASE}/release-group?query=${encoded}&limit=25&fmt=json&inc=artist-credits+genres`;
+export async function searchArtists(text: string): Promise<Artist[]> {
+  const q = buildTextQuery(text);
+  if (!q) return [];
+  const url = `${MB_API_BASE}/artist?query=${encodeURIComponent(`artist:${q}`)}&limit=10&fmt=json`;
+  const data = await mbFetch(url) as MBArtistSearchResult;
+  return (data.artists || []).map(a => ({
+    mbid: a.id,
+    name: a.name,
+    disambiguation: a.disambiguation || '',
+    type: a.type || '',
+    country: a.country || '',
+    beginYear: a['life-span']?.begin?.substring(0, 4) || '',
+  }));
+}
 
+/**
+ * Live release search. Results carry no coverUrl: the picker loads
+ * thumbnails straight from the Cover Art Archive (see releaseGroupThumbUrl),
+ * and the real cover is resolved when the release details are fetched.
+ */
+export async function searchReleases(query: ReleaseSearchQuery): Promise<Release[]> {
+  if (query.artistId && !query.text.trim()) {
+    return browseArtistReleases(query.artistId);
+  }
+
+  const lucene = buildReleaseQuery(query);
+  if (!lucene) return [];
+  const url = `${MB_API_BASE}/release-group?query=${encodeURIComponent(lucene)}&limit=25&fmt=json&inc=artist-credits+genres`;
   const data = await mbFetch(url) as MBReleaseGroupSearchResult;
 
   return Promise.all(
-    (data['release-groups'] || []).map(rg => mapMBReleaseGroup(rg))
+    (data['release-groups'] || []).map(rg => mapMBReleaseGroup(rg, '', false))
   );
+}
+
+async function browseArtistReleases(artistId: string): Promise<Release[]> {
+  const url = `${MB_API_BASE}/release-group?artist=${encodeURIComponent(artistId)}&limit=100&fmt=json&inc=artist-credits+genres`;
+  const data = await mbFetch(url) as MBReleaseGroupBrowseResult;
+  const releases = await Promise.all(
+    (data['release-groups'] || []).map(rg => mapMBReleaseGroup(rg, '', false))
+  );
+  // Newest first
+  return releases.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+}
+
+/** Direct Cover Art Archive thumbnail for a release group (redirects, or 404s if none). */
+export function releaseGroupThumbUrl(releaseGroupMbid: string): string {
+  return `${COVER_ART_BASE}/release-group/${releaseGroupMbid}/front-250`;
 }
 
 function deriveFormat(media: MBMedium[]): string {
@@ -276,7 +371,7 @@ async function getCoverArtUrl(mbid: string, type: 'release-group' | 'release' = 
   return '';
 }
 
-async function mapMBReleaseGroup(rg: MBReleaseGroupItem, existingCoverUrl = ''): Promise<Release> {
+async function mapMBReleaseGroup(rg: MBReleaseGroupItem, existingCoverUrl = '', fetchCover = true): Promise<Release> {
   const artistCredit = rg['artist-credit'] || [];
   const artist = artistCredit
     .map(ac => (ac.name || ac.artist?.name || '') + (ac.joinphrase || ''))
@@ -306,7 +401,7 @@ async function mapMBReleaseGroup(rg: MBReleaseGroupItem, existingCoverUrl = ''):
   const year = date ? date.substring(0, 4) : '';
 
   let coverUrl = existingCoverUrl;
-  if (!coverUrl && rg.id) {
+  if (!coverUrl && fetchCover && rg.id) {
     coverUrl = await getCoverArtUrl(rg.id);
   }
 
