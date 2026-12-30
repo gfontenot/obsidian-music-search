@@ -112,6 +112,41 @@ npm run build
 
 Tests use [Jest](https://jestjs.io) with [ts-jest](https://kulshekhar.github.io/ts-jest/).
 
+## Releasing
+
+Obsidian reads the latest version from `manifest.json` on `main`, then downloads `main.js`, `manifest.json`, and `styles.css` from the GitHub Release whose tag matches that version exactly. A version isn't installable until that release exists.
+
+1. Bump the version from a clean working tree:
+
+   ```sh
+   npm version minor   # or patch / major
+   ```
+
+   This updates `package.json`, `package-lock.json`, `manifest.json`, and `versions.json`, then commits as `Bump version: X.Y.Z` and creates the tag `X.Y.Z` (no `v` prefix).
+
+2. Optionally, add release notes to the bump commit's body. They become the GitHub Release notes:
+
+   ```sh
+   git commit --amend
+   git tag -f X.Y.Z
+   ```
+
+3. Push the commit and the tag:
+
+   ```sh
+   git push && git push origin X.Y.Z
+   ```
+
+4. Publish the GitHub Release (requires the [GitHub CLI](https://cli.github.com)):
+
+   ```sh
+   npm run release -- "Short release title"
+   ```
+
+   This checks that the versions agree, the tree is clean, and the tag is pushed. It then runs the tests and a production build, and creates the release `X.Y.Z: Short release title` with the three plugin files attached.
+
+If a release raises `minAppVersion`, change it in `manifest.json` before running `npm version`, so `versions.json` records the new minimum.
+
 ## License
 
 AGPL-3.0. See [LICENSE](LICENSE).
