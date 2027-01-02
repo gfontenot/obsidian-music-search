@@ -17,6 +17,29 @@
 import { App, TFile } from 'obsidian';
 import { Release } from '../models/release.model';
 
+export const DEFAULT_NOTE_TEMPLATE = `---
+tags: []
+artist: {{artist}}
+title: {{title}}
+genres: {{genres}}
+album-art: {{coverUrl}}
+album-type: {{releaseType}}
+track-count: {{trackCount}}
+release-date: {{date}}
+release-year: {{year}}
+disambiguation: {{disambiguation}}
+mbid: {{mbid}}
+artist-mbid: {{artistMbid}}
+link-musicbrainz: {{mbUrl}}
+link-discogs: {{discogsUrl}}
+link-wikipedia: {{wikipediaUrl}}
+---
+{{coverEmbed}}
+## Tracklist
+
+{{trackList}}
+`;
+
 // Wraps a scalar value in double-quotes if it contains characters that would
 // break YAML parsing (colons, hashes, brackets, etc.). Safe values are
 // returned as-is. Internal backslashes and double-quotes are escaped.
@@ -32,22 +55,22 @@ function toYamlScalar(value: string): string {
   return '"' + value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\r/g, '') + '"';
 }
 
-export function replaceVariables(template: string, release: Release, userTags: string[] = [], wikiLinkArtist = false): string {
+// Renders items as a block-style YAML list, or an empty flow list.
+export function yamlList(items: string[]): string {
+  return items.length > 0
+    ? '\n' + items.map(i => `  - ${toYamlScalar(i)}`).join('\n')
+    : '[]';
+}
+
+export function replaceVariables(template: string, release: Release, wikiLinkArtist = false): string {
 
   // Build tracklist string
   const trackList = release.tracks.length > 0
     ? release.tracks.map(t => `${t.number}. ${t.title}${t.duration ? ` (${t.duration})` : ''}`).join('\n')
     : '';
 
-  // Build tags as YAML list
-  const tagsYaml = userTags.length > 0
-    ? '\n' + userTags.map(t => `  - ${toYamlScalar(t)}`).join('\n')
-    : '[]';
-
   // Build genres as YAML list or comma-separated
-  const genresYaml = release.genres.length > 0
-    ? '\n' + release.genres.map(g => `  - ${toYamlScalar(g)}`).join('\n')
-    : '[]';
+  const genresYaml = yamlList(release.genres);
   const genresInline = release.genres.join(', ');
 
   // coverEmbed: Obsidian wikilink for local paths, markdown image for remote URLs
@@ -59,7 +82,8 @@ export function replaceVariables(template: string, release: Release, userTags: s
 
   const vars: Record<string, string> = {
     // YAML block values — not escaped, must be used as-is in the template
-    tags: tagsYaml,
+    // No longer documented. Kept so older templates still produce valid YAML.
+    tags: '[]',
     genres: genresYaml,
     trackList,
     coverEmbed,
@@ -109,41 +133,15 @@ function formatDate(date: Date, format: string): string {
     .replace('ss', pad(date.getSeconds()));
 }
 
-export async function getTemplateContents(app: App, templatePath: string): Promise<string> {
-  if (!templatePath) return '';
+// Returns null if there's no file at the path, so callers can tell a missing
+// template apart from an empty one.
+export async function getTemplateContents(app: App, templatePath: string): Promise<string | null> {
+  if (!templatePath) return null;
   const file = app.vault.getAbstractFileByPath(templatePath);
   if (file instanceof TFile) {
     return await app.vault.read(file);
   }
-  return '';
-}
-
-export function appendCustomFields(
-  template: string,
-  fields: { name: string; value: string }[],
-): string {
-  const active = fields.filter(f => f.name.trim());
-  if (active.length === 0) return template;
-
-  const lines = template.split('\n');
-  let closingIdx = -1;
-  if (lines[0] === '---') {
-    for (let i = 1; i < lines.length; i++) {
-      if (lines[i] === '---') { closingIdx = i; break; }
-    }
-  }
-
-  const fieldLines = active.map(f => `${f.name.trim()}: ${f.value}`);
-
-  if (closingIdx === -1) {
-    return template + '\n' + fieldLines.join('\n');
-  }
-
-  return [
-    ...lines.slice(0, closingIdx),
-    ...fieldLines,
-    ...lines.slice(closingIdx),
-  ].join('\n');
+  return null;
 }
 
 export function makeFileName(template: string, release: Release): string {

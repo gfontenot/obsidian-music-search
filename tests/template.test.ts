@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-import { replaceVariables, makeFileName, getTemplateContents, appendCustomFields } from '../src/utils/template';
+import { replaceVariables, makeFileName, getTemplateContents, yamlList } from '../src/utils/template';
 import { Release } from '../src/models/release.model';
 import { App, TFile } from 'obsidian';
 
@@ -105,19 +105,9 @@ describe('replaceVariables', () => {
     expect(result).toBe('');
   });
 
-  it('renders user tags as YAML list', () => {
-    const result = replaceVariables('{{tags}}', makeRelease(), ['music', 'albums']);
-    expect(result).toBe('\n  - music\n  - albums');
-  });
-
-  it('renders empty user tags as YAML empty array', () => {
-    const result = replaceVariables('{{tags}}', makeRelease(), []);
-    expect(result).toBe('[]');
-  });
-
-  it('defaults to empty tags when third argument is omitted', () => {
-    const result = replaceVariables('{{tags}}', makeRelease());
-    expect(result).toBe('[]');
+  it('renders the removed {{tags}} variable as an empty YAML list', () => {
+    const result = replaceVariables('tags: {{tags}}', makeRelease());
+    expect(result).toBe('tags: []');
   });
 
   describe('YAML scalar escaping', () => {
@@ -236,12 +226,12 @@ describe('replaceVariables', () => {
     });
 
     it('wraps artist in wiki-link brackets when enabled', () => {
-      expect(replaceVariables('{{artist}}', makeRelease(), [], true)).toBe('"[[Radiohead]]"');
+      expect(replaceVariables('{{artist}}', makeRelease(), true)).toBe('"[[Radiohead]]"');
     });
 
     it('quotes wiki-link when artist name contains YAML-special chars', () => {
       const release = makeRelease({ artist: 'AC/DC' });
-      expect(replaceVariables('{{artist}}', release, [], true)).toBe('"[[AC/DC]]"');
+      expect(replaceVariables('{{artist}}', release, true)).toBe('"[[AC/DC]]"');
     });
   });
 });
@@ -262,66 +252,25 @@ describe('makeFileName', () => {
   });
 });
 
-describe('appendCustomFields', () => {
-  const frontmatterTemplate = '---\ntitle: {{title}}\n---\n\nBody here.';
-
-  it('returns template unchanged when fields array is empty', () => {
-    expect(appendCustomFields(frontmatterTemplate, [])).toBe(frontmatterTemplate);
+describe('yamlList', () => {
+  it('renders items as a block list', () => {
+    expect(yamlList(['music', 'albums'])).toBe('\n  - music\n  - albums');
   });
 
-  it('returns template unchanged when all field names are empty', () => {
-    expect(appendCustomFields(frontmatterTemplate, [{ name: '', value: 'x' }])).toBe(frontmatterTemplate);
+  it('quotes items that need it', () => {
+    expect(yamlList(['a: b'])).toBe('\n  - "a: b"');
   });
 
-  it('inserts field lines before the closing ---', () => {
-    const result = appendCustomFields(frontmatterTemplate, [{ name: 'owned', value: 'false' }]);
-    expect(result).toBe('---\ntitle: {{title}}\nowned: false\n---\n\nBody here.');
+  it('renders an empty list as []', () => {
+    expect(yamlList([])).toBe('[]');
   });
-
-  it('inserts multiple fields in order', () => {
-    const result = appendCustomFields(frontmatterTemplate, [
-      { name: 'owned', value: 'false' },
-      { name: 'rating', value: '5' },
-    ]);
-    expect(result).toBe('---\ntitle: {{title}}\nowned: false\nrating: 5\n---\n\nBody here.');
-  });
-
-  it('skips fields with blank names but includes others', () => {
-    const result = appendCustomFields(frontmatterTemplate, [
-      { name: '', value: 'ignored' },
-      { name: 'owned', value: 'false' },
-    ]);
-    expect(result).toBe('---\ntitle: {{title}}\nowned: false\n---\n\nBody here.');
-  });
-
-  it('trims whitespace from field names', () => {
-    const result = appendCustomFields(frontmatterTemplate, [{ name: '  owned  ', value: 'false' }]);
-    expect(result).toBe('---\ntitle: {{title}}\nowned: false\n---\n\nBody here.');
-  });
-
-  it('preserves body content after frontmatter', () => {
-    const result = appendCustomFields(frontmatterTemplate, [{ name: 'owned', value: 'false' }]);
-    expect(result).toContain('\n\nBody here.');
-  });
-
-  it('appends at end when template has no frontmatter', () => {
-    const noFrontmatter = 'Just some text.';
-    const result = appendCustomFields(noFrontmatter, [{ name: 'owned', value: 'false' }]);
-    expect(result).toBe('Just some text.\nowned: false');
-  });
-
-  it('field values may contain template variables', () => {
-    const result = appendCustomFields(frontmatterTemplate, [{ name: 'release-year', value: '{{year}}' }]);
-    expect(result).toContain('release-year: {{year}}');
-  });
-
 });
 
 describe('getTemplateContents', () => {
-  it('returns empty string for empty path', async () => {
+  it('returns null for empty path', async () => {
     const app = new App() as any;
     const result = await getTemplateContents(app, '');
-    expect(result).toBe('');
+    expect(result).toBeNull();
   });
 
   it('returns file contents when file exists', async () => {
@@ -336,13 +285,25 @@ describe('getTemplateContents', () => {
     expect(result).toBe('# My Template\n{{title}}');
   });
 
-  it('returns empty string when file does not exist', async () => {
+  it('returns empty string for an empty file', async () => {
+    const mockFile = Object.assign(new TFile(), { path: 'Templates/Empty.md' }) as any;
+    const app = {
+      vault: {
+        getAbstractFileByPath: jest.fn().mockReturnValue(mockFile),
+        read: jest.fn().mockResolvedValue(''),
+      },
+    } as any;
+    const result = await getTemplateContents(app, 'Templates/Empty.md');
+    expect(result).toBe('');
+  });
+
+  it('returns null when file does not exist', async () => {
     const app = {
       vault: {
         getAbstractFileByPath: jest.fn().mockReturnValue(null),
       },
     } as any;
     const result = await getTemplateContents(app, 'Templates/Missing.md');
-    expect(result).toBe('');
+    expect(result).toBeNull();
   });
 });

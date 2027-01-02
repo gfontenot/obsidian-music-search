@@ -7,7 +7,7 @@ An [Obsidian](https://obsidian.md) plugin that searches the [MusicBrainz](https:
 - Search for albums, EPs, singles, and other releases with live results as you type, by artist, title, or both
 - Rich metadata: genres, tracklist, release date, cover art, MusicBrainz/Discogs/Wikipedia links
 - Optionally downloads cover art locally to your vault
-- Fully customisable note output via template variables, custom frontmatter fields, or a full template file
+- Fully customisable note output via a template file, with a one-click starting point based on the default template
 
 ## Usage
 
@@ -25,18 +25,27 @@ The plugin fetches full release details and creates a note in your configured fo
 |---|---|
 | Note destination folder | Where new notes are saved. Leave empty for the vault root. |
 | Note file name template | Template for the note filename. Supports all `{{variables}}`. Default: `{{artist}} - {{title}}` |
-| Tags | Comma-separated tags added to every note's frontmatter. |
+| Template file | Markdown file in your vault used as the note template. Leave empty to use the default template. |
 | Album art folder | Folder to save downloaded cover images. When set, `{{coverUrl}}` and `{{coverEmbed}}` resolve to the local vault path instead of a remote URL. Leave empty to use remote URLs. |
 | Open note after creation | Automatically open the newly created note. |
 | Show cover art in search results | Display album artwork in the release picker. |
 
 ### Note Template
 
-Two modes are available, selectable via the **Note Template** tab in settings:
+Notes are generated from your template file if one is set, or from the [default template](#default-template) otherwise. All `{{variables}}` in the template are substituted.
 
-**Custom Fields** — Extends the built-in default template with additional frontmatter fields. Each field can use `{{variables}}` in its value. This is the right choice if you just want to add a few extra properties.
+To customise notes, click **Create** next to **Create template file** in settings, or run **Create note template file** from the command palette. You'll be asked for a path. The default template is saved there and becomes your template. Existing files are never overwritten.
 
-**Template File** — Points to a Markdown file in your vault that is used as the full note template. All `{{variables}}` are substituted. Use this for complete control over note structure.
+To add tags or extra frontmatter fields to every note, add them to your template file, e.g. `tags: [music, albums]`.
+
+#### Upgrading from custom fields and tags settings
+
+Earlier versions had separate **Custom fields** and **Tags** settings. If you used them, you'll be asked to migrate the next time you search, or you can migrate from the **Note template** section in settings:
+
+- If you were using the default template, migrating creates a template file containing your custom fields and tags.
+- If you were using your own template file with `{{tags}}` in it, migrating replaces `{{tags}}` with your tags.
+
+Either way, your notes come out the same as before. You can also discard the old settings instead.
 
 ## Template Variables
 
@@ -60,13 +69,12 @@ Two modes are available, selectable via the **Note Template** tab in settings:
 | `{{wikipediaUrl}}` | string | Wikipedia article URL |
 | `{{releaseType}}` | string | Release type (Album, Single, EP, etc.) |
 | `{{disambiguation}}` | string | Disambiguation comment |
-| `{{tags}}` | string[] | Custom tags from settings |
 | `{{DATE}}` | string | Current date in `YYYY-MM-DD` format |
 | `{{DATE:FORMAT}}` | string | Current date in a custom format, e.g. `{{DATE:DD/MM/YYYY}}`. Tokens: `YYYY`, `MM`, `DD`, `HH`, `mm`, `ss` |
 
 ## Default Template
 
-When no template file is set and no custom fields are configured, the plugin generates a note like this:
+When no template file is set, the plugin generates a note like this:
 
 ```markdown
 ---

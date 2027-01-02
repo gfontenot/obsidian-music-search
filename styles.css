@@ -54,13 +54,6 @@
   min-height: 52px;
 }
 
-/* Settings tab row */
-.music-search-tab-row {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
 /* Template variable reference table */
 .music-search-var-table {
   width: 100%;

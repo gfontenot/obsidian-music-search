@@ -16,57 +16,29 @@
 
 import { AbstractInputSuggest, App, PluginSettingTab, Setting, TFile, TFolder } from 'obsidian';
 import type MusicSearchPlugin from '../main';
+import { renderLegacySummary } from '../views/migration_modal';
 
 export interface MusicSearchSettings {
   folder: string;
   fileNameTemplate: string;
-  templateMode: 'custom-fields' | 'template-file';
   templateFile: string;
-  customFields: { name: string; value: string }[];
   artFolder: string;
   openNewNote: boolean;
   showCoverInSearch: boolean;
   editionSelection: boolean;
   wikiLinkArtist: boolean;
-  tags: string;
 }
 
 export const DEFAULT_SETTINGS: MusicSearchSettings = {
   folder: '',
   fileNameTemplate: '{{artist}} - {{title}}',
-  templateMode: 'custom-fields',
   templateFile: '',
-  customFields: [],
   artFolder: '',
   openNewNote: true,
   showCoverInSearch: true,
   editionSelection: true,
   wikiLinkArtist: false,
-  tags: '',
 };
-
-export const DEFAULT_NOTE_TEMPLATE = `---
-tags: {{tags}}
-artist: {{artist}}
-title: {{title}}
-genres: {{genres}}
-album-art: {{coverUrl}}
-album-type: {{releaseType}}
-track-count: {{trackCount}}
-release-date: {{date}}
-release-year: {{year}}
-disambiguation: {{disambiguation}}
-mbid: {{mbid}}
-artist-mbid: {{artistMbid}}
-link-musicbrainz: {{mbUrl}}
-link-discogs: {{discogsUrl}}
-link-wikipedia: {{wikipediaUrl}}
----
-{{coverEmbed}}
-## Tracklist
-
-{{trackList}}
-`;
 
 abstract class PathSuggest<T extends TFile | TFolder> extends AbstractInputSuggest<T> {
   constructor(
@@ -148,52 +120,37 @@ export class MusicSearchSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         }));
 
-    // Tags
-    new Setting(containerEl)
-      .setName('Tags')
-      .setDesc('Comma-separated tags to add to every note (e.g. "music, albums, vinyl").')
-      .addText(text => text
-        .setPlaceholder('Music, albums')
-        .setValue(this.plugin.settings.tags)
-        .onChange(async (value) => {
-          this.plugin.settings.tags = value;
-          await this.plugin.saveSettings();
-        }));
-
-    // Note template section (tabs: custom fields vs template file)
+    // Note template
     new Setting(containerEl).setName('Note template').setHeading();
-    containerEl.createEl('p', {
-      text: 'Choose one mode: add custom fields to the default template, or provide a full template file.',
-      cls: 'setting-item-description',
-    });
 
-    const tabRow = containerEl.createDiv({ cls: 'music-search-tab-row' });
-    const customFieldsTabBtn = tabRow.createEl('button', { text: 'Custom fields' });
-    const templateFileTabBtn = tabRow.createEl('button', { text: 'Template file' });
+    if (this.plugin.legacy) {
+      const legacyEl = containerEl.createDiv();
+      legacyEl.createEl('p', {
+        text: 'Custom fields and tags are no longer separate settings. They are set in a template file instead. You still have old settings that need to be moved:',
+      });
+      renderLegacySummary(legacyEl, this.plugin.legacy);
+      new Setting(legacyEl)
+        .setName('Migrate old settings')
+        .setDesc('Migrating moves them into a template file so your notes stay the same.')
+        .addButton(btn => btn
+          .setButtonText('Discard')
+          .setWarning()
+          .onClick(async () => {
+            await this.plugin.migrateFromSettings('discard');
+            this.display();
+          }))
+        .addButton(btn => btn
+          .setButtonText('Migrate')
+          .setCta()
+          .onClick(async () => {
+            await this.plugin.migrateFromSettings('migrate');
+            this.display();
+          }));
+    }
 
-    const customFieldsPane = containerEl.createDiv();
-    const templateFilePane = containerEl.createDiv();
-
-    const activateTab = (mode: 'custom-fields' | 'template-file') => {
-      this.plugin.settings.templateMode = mode;
-      customFieldsTabBtn.classList.toggle('mod-cta', mode === 'custom-fields');
-      templateFileTabBtn.classList.toggle('mod-cta', mode === 'template-file');
-      customFieldsPane.style.display = mode === 'custom-fields' ? '' : 'none';
-      templateFilePane.style.display = mode === 'template-file' ? '' : 'none';
-    };
-
-    customFieldsTabBtn.addEventListener('click', () => {
-      activateTab('custom-fields');
-      void this.plugin.saveSettings();
-    });
-    templateFileTabBtn.addEventListener('click', () => {
-      activateTab('template-file');
-      void this.plugin.saveSettings();
-    });
-
-    new Setting(templateFilePane)
+    new Setting(containerEl)
       .setName('Template file')
-      .setDesc('Path to a template note in your vault. All available {{variables}} will be substituted.')
+      .setDesc('Path to a template note in your vault. All available {{variables}} will be substituted. Leave empty to use the default template.')
       .addText(text => {
         new FileSuggest(this.app, text.inputEl, (value) => {
           this.plugin.settings.templateFile = value.trim();
@@ -208,8 +165,15 @@ export class MusicSearchSettingTab extends PluginSettingTab {
           });
       });
 
-    this.renderCustomFields(customFieldsPane);
-    activateTab(this.plugin.settings.templateMode);
+    new Setting(containerEl)
+      .setName('Create template file')
+      .setDesc('Save the default template to a file in your vault as a starting point, and use it as your template.')
+      .addButton(btn => btn
+        .setButtonText('Create')
+        .onClick(async () => {
+          await this.plugin.createTemplateFromDefault();
+          this.display();
+        }));
 
     // Open new note
     new Setting(containerEl)
@@ -284,7 +248,6 @@ export class MusicSearchSettingTab extends PluginSettingTab {
     });
 
     const variables: [string, string, string][] = [
-      ['{{tags}}', 'string[]', 'Custom tags (optional, defaults to an empty list)'],
       ['{{title}}', 'string', 'Album/release title'],
       ['{{artist}}', 'string', 'Artist name(s)'],
       ['{{artistMbid}}', 'string', 'Artist MusicBrainz ID'],
@@ -316,46 +279,7 @@ export class MusicSearchSettingTab extends PluginSettingTab {
     // Default template description
     new Setting(containerEl).setName('Default template').setHeading();
     containerEl.createEl('p', {
-      text: 'The default template generates a note with YAML frontmatter containing all available data and the full track list. Use custom fields to extend it, or switch to template file for full control.',
+      text: 'The default template generates a note with YAML frontmatter containing all available data and the full track list. It is used when no template file is set. To customise it, create a template file and edit it.',
     });
-  }
-
-  private renderCustomFields(container: HTMLElement) {
-    container.empty();
-
-    for (let i = 0; i < this.plugin.settings.customFields.length; i++) {
-      const field = this.plugin.settings.customFields[i];
-      new Setting(container)
-        .addText(name => name
-          .setPlaceholder('Field name')
-          .setValue(field.name)
-          .onChange(async (value) => {
-            this.plugin.settings.customFields[i].name = value;
-            await this.plugin.saveSettings();
-          }))
-        .addText(val => val
-          .setPlaceholder('value (can use {{variables}})')
-          .setValue(field.value)
-          .onChange(async (value) => {
-            this.plugin.settings.customFields[i].value = value;
-            await this.plugin.saveSettings();
-          }))
-        .addButton(btn => btn
-          .setButtonText('Remove')
-          .onClick(async () => {
-            this.plugin.settings.customFields.splice(i, 1);
-            await this.plugin.saveSettings();
-            this.renderCustomFields(container);
-          }));
-    }
-
-    new Setting(container)
-      .addButton(btn => btn
-        .setButtonText('Add custom field')
-        .onClick(async () => {
-          this.plugin.settings.customFields.push({ name: '', value: '' });
-          await this.plugin.saveSettings();
-          this.renderCustomFields(container);
-        }));
   }
 }

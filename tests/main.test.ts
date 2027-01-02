@@ -39,8 +39,27 @@ jest.mock('../src/views/duplicate_note_modal', () => ({
   ),
 }));
 
+jest.mock('../src/views/migration_modal', () => ({
+  MigrationModal: jest.fn().mockImplementation(
+    (_app: unknown, _legacy: unknown, _plan: unknown, onChoose: (choice: string) => void) => ({
+      open: () => onChoose(mockMigrationChoice),
+    })
+  ),
+}));
+
+jest.mock('../src/views/template_path_modal', () => ({
+  DEFAULT_TEMPLATE_PATH: 'Music Release Template.md',
+  TemplatePathModal: jest.fn().mockImplementation(
+    (_app: unknown, _initial: string, onChoose: (path: string | null) => void) => ({
+      open: () => onChoose(mockTemplatePath),
+    })
+  ),
+}));
+
 // Controlled by each test
 let mockDuplicateResult: DuplicateResult = { action: 'ignore' };
+let mockMigrationChoice = 'migrate';
+let mockTemplatePath: string | null = 'Templates/Music.md';
 
 function makeRelease(overrides: Partial<Release> = {}): Release {
   return {
@@ -228,5 +247,163 @@ describe('createNote', () => {
     expect(app.vault.create).toHaveBeenCalledTimes(1);
     const [calledPath] = app.vault.create.mock.calls[0] as [string, string];
     expect(calledPath).toBe('My Custom Name.md');
+  });
+});
+
+async function makePluginWithData(app: ReturnType<typeof makeApp>, data: Record<string, unknown>) {
+  const { default: MusicSearchPlugin } = await import('../src/main');
+  const plugin = new MusicSearchPlugin(app, {} as any);
+  const saved: unknown[] = [];
+  plugin.loadData = jest.fn().mockResolvedValue(data);
+  plugin.saveData = jest.fn((d: unknown) => { saved.push(JSON.parse(JSON.stringify(d))); return Promise.resolve(); });
+  await plugin.loadSettings();
+  plugin.settings.openNewNote = false;
+  return { plugin, saved };
+}
+
+const OLD_KEYS = ['templateMode', 'customFields', 'tags'];
+
+describe('loadSettings', () => {
+  it('silently drops old settings that never affected notes', async () => {
+    const { plugin, saved } = await makePluginWithData(makeApp(), {
+      folder: 'Music', templateMode: 'custom-fields', customFields: [], tags: '',
+    });
+    expect(plugin.legacy).toBeNull();
+    expect(saved).toHaveLength(1);
+    for (const key of OLD_KEYS) expect(saved[0]).not.toHaveProperty(key);
+    expect(plugin.settings.folder).toBe('Music');
+  });
+
+  it('keeps customised old settings on disk until migrated', async () => {
+    const { plugin, saved } = await makePluginWithData(makeApp(), { tags: 'music' });
+    expect(plugin.legacy).toEqual({ tags: 'music' });
+    expect(plugin.settings).not.toHaveProperty('tags');
+    await plugin.saveSettings();
+    expect(saved[0]).toHaveProperty('tags', 'music');
+  });
+
+  it('does not save when there were no old settings', async () => {
+    const { saved } = await makePluginWithData(makeApp(), { folder: 'Music' });
+    expect(saved).toHaveLength(0);
+  });
+});
+
+describe('ensureMigrated', () => {
+  const legacyData = { templateMode: 'custom-fields', customFields: [{ name: 'owned', value: 'false' }], tags: 'music' };
+
+  it('returns true without prompting when already migrated', async () => {
+    const { MigrationModal } = await import('../src/views/migration_modal');
+    (MigrationModal as unknown as jest.Mock).mockClear();
+    const { plugin } = await makePluginWithData(makeApp(), {});
+    expect(await plugin.ensureMigrated()).toBe(true);
+    expect(MigrationModal).not.toHaveBeenCalled();
+  });
+
+  it('keeps old settings and returns false when cancelled', async () => {
+    mockMigrationChoice = 'cancel';
+    const app = makeApp();
+    const { plugin } = await makePluginWithData(app, legacyData);
+    expect(await plugin.ensureMigrated()).toBe(false);
+    expect(plugin.legacy).not.toBeNull();
+    expect(app.vault.create).not.toHaveBeenCalled();
+  });
+
+  it('drops old settings when discarded', async () => {
+    mockMigrationChoice = 'discard';
+    const app = makeApp();
+    const { plugin, saved } = await makePluginWithData(app, legacyData);
+    expect(await plugin.ensureMigrated()).toBe(true);
+    expect(plugin.legacy).toBeNull();
+    for (const key of OLD_KEYS) expect(saved[saved.length - 1]).not.toHaveProperty(key);
+    expect(app.vault.create).not.toHaveBeenCalled();
+  });
+
+  it('writes a template with the old settings and selects it', async () => {
+    mockMigrationChoice = 'migrate';
+    mockTemplatePath = 'Templates/Music.md';
+    const app = makeApp();
+    const { plugin, saved } = await makePluginWithData(app, legacyData);
+    expect(await plugin.ensureMigrated()).toBe(true);
+
+    expect(app.vault.createFolder).toHaveBeenCalledWith('Templates');
+    const [path, content] = app.vault.create.mock.calls[0] as [string, string];
+    expect(path).toBe('Templates/Music.md');
+    expect(content).toContain('tags: \n  - music');
+    expect(content).toContain('owned: false');
+    expect(plugin.settings.templateFile).toBe('Templates/Music.md');
+    expect(plugin.legacy).toBeNull();
+    for (const key of OLD_KEYS) expect(saved[saved.length - 1]).not.toHaveProperty(key);
+  });
+
+  it('returns false and keeps old settings if the path prompt is cancelled', async () => {
+    mockMigrationChoice = 'migrate';
+    mockTemplatePath = null;
+    const app = makeApp();
+    const { plugin } = await makePluginWithData(app, legacyData);
+    expect(await plugin.ensureMigrated()).toBe(false);
+    expect(plugin.legacy).not.toBeNull();
+    expect(app.vault.create).not.toHaveBeenCalled();
+    mockTemplatePath = 'Templates/Music.md';
+  });
+
+  it('writes tags into a user template that uses {{tags}}', async () => {
+    mockMigrationChoice = 'migrate';
+    const templateFile = makeTFile('T.md');
+    const app = makeApp();
+    app.vault.getAbstractFileByPath = jest.fn((p: string) => (p === 'T.md' ? templateFile : null));
+    app.vault.read = jest.fn().mockResolvedValue('tags: {{tags}}');
+    const { plugin } = await makePluginWithData(app, { templateMode: 'template-file', templateFile: 'T.md', tags: 'music' });
+    expect(await plugin.ensureMigrated()).toBe(true);
+    expect(app.vault.modify).toHaveBeenCalledWith(templateFile, 'tags: \n  - music');
+    expect(plugin.settings.templateFile).toBe('T.md');
+  });
+});
+
+describe('createTemplateFromDefault', () => {
+  it('writes the default template and selects it', async () => {
+    mockTemplatePath = 'Templates/Music.md';
+    const app = makeApp();
+    const { plugin } = await makePluginWithData(app, {});
+    await plugin.createTemplateFromDefault();
+    const { DEFAULT_NOTE_TEMPLATE } = await import('../src/utils/template');
+    expect(app.vault.create).toHaveBeenCalledWith('Templates/Music.md', DEFAULT_NOTE_TEMPLATE);
+    expect(plugin.settings.templateFile).toBe('Templates/Music.md');
+  });
+
+  it('creates only the migrated template when old settings need one', async () => {
+    mockMigrationChoice = 'migrate';
+    const app = makeApp();
+    const { plugin } = await makePluginWithData(app, { tags: 'music' });
+    await plugin.createTemplateFromDefault();
+    expect(app.vault.create).toHaveBeenCalledTimes(1);
+    expect(app.vault.create.mock.calls[0][1]).toContain('  - music');
+  });
+});
+
+describe('resolveTemplate', () => {
+  it('uses the default when no template file is set', async () => {
+    const { plugin } = await makePluginWithData(makeApp(), {});
+    const { DEFAULT_NOTE_TEMPLATE } = await import('../src/utils/template');
+    expect(await plugin.resolveTemplate()).toBe(DEFAULT_NOTE_TEMPLATE);
+  });
+
+  it('uses the template file when it has content', async () => {
+    const app = makeApp();
+    app.vault.getAbstractFileByPath = jest.fn().mockReturnValue(makeTFile('T.md'));
+    app.vault.read = jest.fn().mockResolvedValue('# {{title}}');
+    const { plugin } = await makePluginWithData(app, { templateFile: 'T.md' });
+    expect(await plugin.resolveTemplate()).toBe('# {{title}}');
+  });
+
+  it('falls back to the default for a missing or empty file', async () => {
+    const { DEFAULT_NOTE_TEMPLATE } = await import('../src/utils/template');
+    const missing = await makePluginWithData(makeApp(), { templateFile: 'Missing.md' });
+    expect(await missing.plugin.resolveTemplate()).toBe(DEFAULT_NOTE_TEMPLATE);
+
+    const app = makeApp();
+    app.vault.getAbstractFileByPath = jest.fn().mockReturnValue(makeTFile('T.md'));
+    app.vault.read = jest.fn().mockResolvedValue('  \n');
+    const empty = await makePluginWithData(app, { templateFile: 'T.md' });
+    expect(await empty.plugin.resolveTemplate()).toBe(DEFAULT_NOTE_TEMPLATE);
   });
 });

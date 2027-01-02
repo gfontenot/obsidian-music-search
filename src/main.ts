@@ -15,18 +15,26 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import { Notice, Plugin, TFile, TFolder, normalizePath, requestUrl } from 'obsidian';
-import { MusicSearchSettings, DEFAULT_SETTINGS, DEFAULT_NOTE_TEMPLATE, MusicSearchSettingTab } from './settings/settings';
+import { MusicSearchSettings, DEFAULT_SETTINGS, MusicSearchSettingTab } from './settings/settings';
 import { ArtistSuggestModal } from './views/artist_suggest_modal';
 import { ReleaseSuggestModal, LoadingProgressModal } from './views/release_suggest_modal';
 import { DuplicateNoteModal, DuplicateResult } from './views/duplicate_note_modal';
 import { getReleaseDetails, getEditions, releaseGroupThumbUrl } from './api/musicbrainz';
 import { Edition, Release } from './models/release.model';
 import { EditionSuggestModal } from './views/edition_suggest_modal';
-import { replaceVariables, getTemplateContents, makeFileName, appendCustomFields } from './utils/template';
+import { DEFAULT_NOTE_TEMPLATE, replaceVariables, getTemplateContents, makeFileName } from './utils/template';
 import { errorMessage } from './utils/errors';
+import {
+  LEGACY_KEYS, LegacySettings, MigrationPlan,
+  extractLegacySettings, hasLegacyCustomisations, planMigration,
+} from './utils/migration';
+import { MigrationChoice, MigrationModal } from './views/migration_modal';
+import { DEFAULT_TEMPLATE_PATH, TemplatePathModal } from './views/template_path_modal';
 
 export default class MusicSearchPlugin extends Plugin {
   settings!: MusicSearchSettings;
+  // Old settings that haven't been migrated yet. null once migration is done.
+  legacy: LegacySettings | null = null;
 
   async onload() {
     await this.loadSettings();
@@ -43,6 +51,12 @@ export default class MusicSearchPlugin extends Plugin {
       callback: () => this.createNewReleaseNote(),
     });
 
+    this.addCommand({
+      id: 'create-template-file',
+      name: 'Create note template file',
+      callback: () => { void this.createTemplateFromDefault(); },
+    });
+
     // Settings tab
     this.addSettingTab(new MusicSearchSettingTab(this.app, this));
 
@@ -50,19 +64,144 @@ export default class MusicSearchPlugin extends Plugin {
 
   onunload() {}
 
-  loadData(): Promise<Partial<MusicSearchSettings>> {
-    return super.loadData() as Promise<Partial<MusicSearchSettings>>;
+  loadData(): Promise<Record<string, unknown> | null> {
+    return super.loadData() as Promise<Record<string, unknown> | null>;
   }
 
   async loadSettings() {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    const data = { ...(await this.loadData() ?? {}) };
+    this.legacy = extractLegacySettings(data);
+    for (const key of LEGACY_KEYS) delete data[key];
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, data as Partial<MusicSearchSettings>);
+
+    // Old settings that never changed any note can be dropped without asking.
+    if (this.legacy && !hasLegacyCustomisations(this.legacy)) {
+      this.legacy = null;
+      await this.saveSettings();
+    }
   }
 
   async saveSettings() {
-    await this.saveData(this.settings);
+    // Keep unmigrated old settings on disk until the user migrates or discards them.
+    await this.saveData(this.legacy ? { ...this.settings, ...this.legacy } : this.settings);
+  }
+
+  private async finishMigration() {
+    this.legacy = null;
+    await this.saveSettings();
+  }
+
+  // Runs before anything that depends on the template. Returns false if the
+  // user cancelled, in which case the caller should stop.
+  async ensureMigrated(): Promise<boolean> {
+    if (!this.legacy) return true;
+    const plan = await planMigration(this.app, this.legacy, this.settings.templateFile);
+    return this.promptMigration(plan);
+  }
+
+  private async promptMigration(plan: MigrationPlan): Promise<boolean> {
+    const legacy = this.legacy;
+    if (!legacy) return true;
+    if (plan.kind === 'none') {
+      await this.finishMigration();
+      return true;
+    }
+
+    const choice = await new Promise<MigrationChoice>(resolve => {
+      new MigrationModal(this.app, legacy, plan, resolve).open();
+    });
+    if (choice === 'cancel') return false;
+    if (choice === 'discard') {
+      await this.finishMigration();
+      new Notice('Old settings discarded.');
+      return true;
+    }
+    return this.applyMigration(plan);
+  }
+
+  private async applyMigration(plan: MigrationPlan): Promise<boolean> {
+    switch (plan.kind) {
+      case 'none':
+        await this.finishMigration();
+        new Notice('Nothing to migrate. Old settings removed.');
+        return true;
+      case 'update-template':
+        try {
+          await this.app.vault.modify(plan.file, plan.content);
+        } catch (err) {
+          new Notice(`Failed to update template: ${errorMessage(err)}`);
+          return false;
+        }
+        await this.finishMigration();
+        new Notice(`Added your tags to ${plan.file.path}`);
+        return true;
+      case 'create-template': {
+        const path = await this.writeTemplateFile(plan.content);
+        if (!path) return false;
+        await this.finishMigration();
+        new Notice(`Moved your old settings into ${path}`);
+        return true;
+      }
+    }
+  }
+
+  // Migrate or discard from the settings tab, without the prompt.
+  async migrateFromSettings(choice: 'migrate' | 'discard') {
+    if (!this.legacy) return;
+    if (choice === 'discard') {
+      await this.finishMigration();
+      new Notice('Old settings discarded.');
+      return;
+    }
+    const plan = await planMigration(this.app, this.legacy, this.settings.templateFile);
+    await this.applyMigration(plan);
+  }
+
+  // Asks for a path, writes `content` there, and makes it the note template.
+  // Returns the path, or null if cancelled or the write failed.
+  private async writeTemplateFile(content: string): Promise<string | null> {
+    const path = await new Promise<string | null>(resolve => {
+      new TemplatePathModal(this.app, DEFAULT_TEMPLATE_PATH, resolve).open();
+    });
+    if (!path) return null;
+
+    try {
+      const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+      if (parent) await this.ensureFolderExists(parent);
+      await this.app.vault.create(path, content);
+    } catch (err) {
+      new Notice(`Failed to create template: ${errorMessage(err)}`);
+      return null;
+    }
+
+    this.settings.templateFile = path;
+    await this.saveSettings();
+    return path;
+  }
+
+  // Writes the default template to a file as a starting point for customising.
+  async createTemplateFromDefault() {
+    if (this.legacy) {
+      const plan = await planMigration(this.app, this.legacy, this.settings.templateFile);
+      // Migrating already creates a template, with the user's old settings in it.
+      if (plan.kind === 'create-template') {
+        await this.promptMigration(plan);
+        return;
+      }
+      if (!(await this.promptMigration(plan))) return;
+    }
+
+    const path = await this.writeTemplateFile(DEFAULT_NOTE_TEMPLATE);
+    if (path) new Notice(`Created template: ${path}`);
   }
 
   createNewReleaseNote() {
+    void (async () => {
+      if (await this.ensureMigrated()) this.openSearch();
+    })();
+  }
+
+  private openSearch() {
     new ArtistSuggestModal(this.app, (choice) => {
       const artist = choice.kind === 'artist' ? choice.artist : undefined;
 
@@ -121,18 +260,25 @@ export default class MusicSearchPlugin extends Plugin {
     }).open();
   }
 
-  async createNote(release: Release) {
-    // Determine note content
-    let templateContent: string;
-    if (this.settings.templateMode === 'template-file' && this.settings.templateFile) {
-      templateContent = await getTemplateContents(this.app, this.settings.templateFile);
-      if (!templateContent) {
-        new Notice(`Template file not found: ${this.settings.templateFile}. Using default template.`);
-        templateContent = appendCustomFields(DEFAULT_NOTE_TEMPLATE, this.settings.customFields);
-      }
-    } else {
-      templateContent = appendCustomFields(DEFAULT_NOTE_TEMPLATE, this.settings.customFields);
+  // The template file if one is set and usable, otherwise the default.
+  async resolveTemplate(): Promise<string> {
+    const path = this.settings.templateFile;
+    if (!path) return DEFAULT_NOTE_TEMPLATE;
+
+    const content = await getTemplateContents(this.app, path);
+    if (content === null) {
+      new Notice(`Template file not found: ${path}. Using default template.`);
+      return DEFAULT_NOTE_TEMPLATE;
     }
+    if (!content.trim()) {
+      new Notice(`Template file is empty: ${path}. Using default template.`);
+      return DEFAULT_NOTE_TEMPLATE;
+    }
+    return content;
+  }
+
+  async createNote(release: Release) {
+    const templateContent = await this.resolveTemplate();
 
     let fileName = makeFileName(this.settings.fileNameTemplate, release);
 
@@ -145,10 +291,7 @@ export default class MusicSearchPlugin extends Plugin {
       }
     }
 
-    const userTags = this.settings.tags
-      ? this.settings.tags.split(',').map(t => t.trim()).filter(Boolean)
-      : [];
-    let noteContent = replaceVariables(templateContent, releaseForNote, userTags, this.settings.wikiLinkArtist);
+    let noteContent = replaceVariables(templateContent, releaseForNote, this.settings.wikiLinkArtist);
 
     // Determine folder
     const folder = this.settings.folder
@@ -194,7 +337,7 @@ export default class MusicSearchPlugin extends Plugin {
       if (this.settings.artFolder && release.coverUrl) {
         const localPath = await this.downloadCoverArt(release, fileName);
         const newRelease = localPath ? { ...release, coverUrl: localPath } : release;
-        noteContent = replaceVariables(templateContent, newRelease, userTags, this.settings.wikiLinkArtist);
+        noteContent = replaceVariables(templateContent, newRelease, this.settings.wikiLinkArtist);
       }
     }
 
