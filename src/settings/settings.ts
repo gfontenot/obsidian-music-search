@@ -118,46 +118,6 @@ export class MusicSearchSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         }));
 
-    // Note template
-    new Setting(containerEl).setName('Note template').setHeading();
-
-    // Filled in once we know whether there's a migration to decide on.
-    void this.renderMigration(containerEl.createDiv());
-
-    let createSetting: Setting | undefined;
-    // Only offer to create a template when the user doesn't have one.
-    const refreshCreateSetting = () => createSetting?.settingEl.toggle(!this.hasTemplateFile());
-
-    new Setting(containerEl)
-      .setName('Template file')
-      .setDesc('Path to a template note in your vault. All available {{variables}} will be substituted. Leave empty to use the default template.')
-      .addText(text => {
-        new FileSuggest(this.app, text.inputEl, (value) => {
-          this.plugin.settings.templateFile = value.trim();
-          refreshCreateSetting();
-          void this.plugin.saveSettings();
-        });
-        text
-          .setPlaceholder('e.g. Templates/Music Release Template.md')
-          .setValue(this.plugin.settings.templateFile)
-          .onChange(async (value) => {
-            this.plugin.settings.templateFile = value.trim();
-            refreshCreateSetting();
-            await this.plugin.saveSettings();
-          });
-      });
-
-    createSetting = new Setting(containerEl)
-      .setName('Create template file')
-      .setDesc('Save the default template to a file in your vault as a starting point, and use it as your template.')
-      .addButton(btn => btn
-        .setButtonText('Create')
-        .onClick(async () => {
-          await this.plugin.createTemplateFromDefault();
-          this.display();
-        }));
-    refreshCreateSetting();
-
     // Open new note
     new Setting(containerEl)
       .setName('Open note after creation')
@@ -208,6 +168,46 @@ export class MusicSearchSettingTab extends PluginSettingTab {
           this.plugin.settings.editionSelection = value;
           await this.plugin.saveSettings();
         }));
+
+    // Note template
+    new Setting(containerEl).setName('Note template').setHeading();
+
+    // Filled in once we know whether there's a migration to decide on.
+    void this.renderMigration(containerEl.createDiv());
+
+    let createSetting: Setting | undefined;
+    // Only offer to create a template when the user doesn't have one.
+    const refreshCreateSetting = () => createSetting?.settingEl.toggle(!this.hasTemplateFile());
+
+    new Setting(containerEl)
+      .setName('Template file')
+      .setDesc('Path to a template note in your vault. All available {{variables}} will be substituted. Leave empty to use the default template.')
+      .addText(text => {
+        new FileSuggest(this.app, text.inputEl, (value) => {
+          this.plugin.settings.templateFile = value.trim();
+          refreshCreateSetting();
+          void this.plugin.saveSettings();
+        });
+        text
+          .setPlaceholder('e.g. Templates/Music Release Template.md')
+          .setValue(this.plugin.settings.templateFile)
+          .onChange(async (value) => {
+            this.plugin.settings.templateFile = value.trim();
+            refreshCreateSetting();
+            await this.plugin.saveSettings();
+          });
+      });
+
+    createSetting = new Setting(containerEl)
+      .setName('Create template file')
+      .setDesc('Save the default template to a file in your vault as a starting point, and use it as your template.')
+      .addButton(btn => btn
+        .setButtonText('Create')
+        .onClick(async () => {
+          await this.plugin.createTemplateFromDefault();
+          this.display();
+        }));
+    refreshCreateSetting();
 
     // Template variables reference
     new Setting(containerEl).setName('Available template variables').setHeading();
