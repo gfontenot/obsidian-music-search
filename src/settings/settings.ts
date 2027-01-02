@@ -222,7 +222,7 @@ export class MusicSearchSettingTab extends PluginSettingTab {
     const variables: [string, string, string][] = [
       ['{{title}}', 'string', 'Album/release title'],
       ['{{artist}}', 'string', 'Artist name(s)'],
-      ['{{artistLink}}', 'string', 'Artist name as a wikilink ("[[Radiohead]]"). Use in frontmatter.'],
+      ['{{artistLink}}', 'string', 'Artist name as a wikilink ("[[Radiohead]]")'],
       ['{{artistMbid}}', 'string', 'Artist MusicBrainz ID'],
       ['{{year}}', 'string', 'First release year (e.g. "1997")'],
       ['{{date}}', 'string', 'First release date (e.g. "1997-05-21")'],
@@ -231,7 +231,7 @@ export class MusicSearchSettingTab extends PluginSettingTab {
       ['{{genres}}', 'string[]', 'Genres as a YAML list'],
       ['{{genresInline}}', 'string', 'Genres as a comma-separated string'],
       ['{{coverUrl}}', 'string', 'Cover art URL (or local vault path if art folder is set)'],
-      ['{{coverLink}}', 'string', 'Cover art as a wikilink ("[[name.jpg]]", or the full path if the name is not unique) when the art folder is set, or the remote URL otherwise. Use in frontmatter.'],
+      ['{{coverLink}}', 'string', 'Cover art as a wikilink ("[[name.jpg]]", or the full path if the name is not unique) when the art folder is set, or the remote URL otherwise'],
       ['{{coverEmbed}}', 'string', 'Embedded cover art — ![[name.jpg]] for local files, ![](url) for remote. Use in the note body, not frontmatter.'],
       ['{{mbid}}', 'string', 'MusicBrainz release group ID'],
       ['{{releaseGroupMbid}}', 'string', 'MusicBrainz release group ID (alias for {{mbid}})'],
