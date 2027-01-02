@@ -201,7 +201,7 @@ export class MusicSearchSettingTab extends PluginSettingTab {
     // Edition selection
     new Setting(containerEl)
       .setName('Edition selection')
-      .setDesc('Show a second picker after selecting a release, listing all individual editions (CD, Vinyl, Digital, etc.) so you can choose the exact version. Disable to always use the earliest official edition.')
+      .setDesc('Show a second picker after selecting a release, listing all individual editions (CD, vinyl, digital, etc.) so you can choose the exact version. Disable to always use the earliest official edition.')
       .addToggle(toggle => toggle
         .setValue(this.plugin.settings.editionSelection)
         .onChange(async (value) => {

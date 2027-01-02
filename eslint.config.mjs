@@ -15,6 +15,7 @@ export default defineConfig([
       "obsidianmd/ui/sentence-case": ["error", {
         enforceCamelCaseLower: true,
         brands: ["MusicBrainz", "Cover Art Archive"],
+        ignoreWords: ["CD"],
         ignoreRegex: ['"[A-Z]'],
       }],
     },
