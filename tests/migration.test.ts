@@ -17,7 +17,7 @@
 import { TFile } from 'obsidian';
 import {
   appendCustomFields, bakeTags, buildMigratedTemplate, extractLegacySettings,
-  hasLegacyCustomisations, planMigration,
+  hasLegacyCustomisations, linkArtist, planMigration,
 } from '../src/utils/migration';
 import { DEFAULT_NOTE_TEMPLATE } from '../src/utils/template';
 
@@ -42,11 +42,13 @@ describe('extractLegacySettings', () => {
       templateMode: 'custom-fields',
       customFields: [{ name: 'owned', value: 'false' }],
       tags: 'music',
+      wikiLinkArtist: true,
     });
     expect(legacy).toEqual({
       templateMode: 'custom-fields',
       customFields: [{ name: 'owned', value: 'false' }],
       tags: 'music',
+      wikiLinkArtist: true,
     });
   });
 });
@@ -58,6 +60,14 @@ describe('hasLegacyCustomisations', () => {
 
   it('ignores blank field names and blank tags', () => {
     expect(hasLegacyCustomisations({ customFields: [{ name: ' ', value: 'x' }], tags: ' , ' })).toBe(false);
+  });
+
+  it('is false when artist links were off', () => {
+    expect(hasLegacyCustomisations({ wikiLinkArtist: false })).toBe(false);
+  });
+
+  it('is true when artist links were on', () => {
+    expect(hasLegacyCustomisations({ wikiLinkArtist: true })).toBe(true);
   });
 
   it('is true with tags or fields', () => {
@@ -73,7 +83,25 @@ describe('bakeTags', () => {
   });
 });
 
+describe('linkArtist', () => {
+  it('replaces every {{artist}} but not other artist variables', () => {
+    expect(linkArtist('a: {{artist}}\nb: {{ artist }}\nc: {{artistMbid}}'))
+      .toBe('a: {{artistLink}}\nb: {{artistLink}}\nc: {{artistMbid}}');
+  });
+});
+
 describe('buildMigratedTemplate', () => {
+  it('uses {{artistLink}} when artist links were on', () => {
+    const result = buildMigratedTemplate({ wikiLinkArtist: true });
+    expect(result).toContain('artist: {{artistLink}}\n');
+    expect(result).toContain('artist-mbid: {{artistMbid}}\n');
+  });
+
+  it('keeps {{artist}} when artist links were off', () => {
+    const result = buildMigratedTemplate({ wikiLinkArtist: false, tags: 'music' });
+    expect(result).toContain('artist: {{artist}}\n');
+  });
+
   it('puts tags and custom fields into the default template', () => {
     const result = buildMigratedTemplate({
       customFields: [{ name: 'owned', value: 'false' }],
@@ -126,6 +154,37 @@ describe('planMigration', () => {
     if (plan.kind !== 'update-template') return;
     expect(plan.file.path).toBe('T.md');
     expect(plan.content).toBe('tags: \n  - music');
+  });
+
+  it('creates a template for default-template users with artist links on', async () => {
+    const plan = await planMigration(makeApp(), { templateMode: 'custom-fields', wikiLinkArtist: true }, '');
+    expect(plan.kind).toBe('create-template');
+    if (plan.kind !== 'create-template') return;
+    expect(plan.content).toContain('artist: {{artistLink}}');
+  });
+
+  it('switches {{artist}} to {{artistLink}} in a user template', async () => {
+    const app = makeApp({ 'T.md': 'artist: {{artist}}' });
+    const plan = await planMigration(app, { templateMode: 'template-file', wikiLinkArtist: true }, 'T.md');
+    expect(plan.kind).toBe('update-template');
+    if (plan.kind !== 'update-template') return;
+    expect(plan.content).toBe('artist: {{artistLink}}');
+  });
+
+  it('updates tags and artist links together in a user template', async () => {
+    const app = makeApp({ 'T.md': 'tags: {{tags}}\nartist: {{artist}}' });
+    const plan = await planMigration(
+      app, { templateMode: 'template-file', tags: 'music', wikiLinkArtist: true }, 'T.md',
+    );
+    expect(plan.kind).toBe('update-template');
+    if (plan.kind !== 'update-template') return;
+    expect(plan.content).toBe('tags: \n  - music\nartist: {{artistLink}}');
+  });
+
+  it('needs nothing when artist links were on but a user template has no {{artist}}', async () => {
+    const app = makeApp({ 'T.md': 'title: {{title}}' });
+    const plan = await planMigration(app, { templateMode: 'template-file', wikiLinkArtist: true }, 'T.md');
+    expect(plan).toEqual({ kind: 'none' });
   });
 
   it('needs nothing when a user template does not use {{tags}}', async () => {

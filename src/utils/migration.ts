@@ -24,17 +24,19 @@ export interface LegacySettings {
   templateMode?: 'custom-fields' | 'template-file';
   customFields?: { name: string; value: string }[];
   tags?: string;
+  wikiLinkArtist?: boolean;
 }
 
-export const LEGACY_KEYS = ['templateMode', 'customFields', 'tags'] as const;
+export const LEGACY_KEYS = ['templateMode', 'customFields', 'tags', 'wikiLinkArtist'] as const;
 
 export type MigrationPlan =
   // Nothing the user configured affects their notes: just drop the old keys.
   | { kind: 'none' }
-  // The user was on the default template with custom fields and/or tags:
-  // write those into a new template file.
+  // The user was on the default template with custom fields, tags, or artist
+  // links: write those into a new template file.
   | { kind: 'create-template'; content: string }
-  // The user's own template uses {{tags}}: write their tags into it.
+  // The user's own template uses {{tags}} or {{artist}} with artist links on:
+  // write their tags and/or {{artistLink}} into it.
   | { kind: 'update-template'; file: TFile; content: string };
 
 export function extractLegacySettings(data: Record<string, unknown>): LegacySettings | null {
@@ -48,6 +50,9 @@ export function extractLegacySettings(data: Record<string, unknown>): LegacySett
   }
   if (typeof data.tags === 'string') {
     legacy.tags = data.tags;
+  }
+  if (typeof data.wikiLinkArtist === 'boolean') {
+    legacy.wikiLinkArtist = data.wikiLinkArtist;
   }
   return legacy;
 }
@@ -63,13 +68,21 @@ export function legacyCustomFields(legacy: LegacySettings): { name: string; valu
 // True if the old settings could have changed any note's output. If not, the
 // migration can be done silently without reading any files.
 export function hasLegacyCustomisations(legacy: LegacySettings): boolean {
-  return legacyTags(legacy).length > 0 || legacyCustomFields(legacy).length > 0;
+  return legacyTags(legacy).length > 0
+    || legacyCustomFields(legacy).length > 0
+    || legacy.wikiLinkArtist === true;
 }
 
 const TAGS_VARIABLE = /\{\{\s*tags\s*\}\}/;
+const ARTIST_VARIABLE = /\{\{\s*artist\s*\}\}/;
 
 export function bakeTags(template: string, tags: string[]): string {
   return template.replace(new RegExp(TAGS_VARIABLE, 'g'), yamlList(tags));
+}
+
+// The old "Link artist name" setting turned every {{artist}} into a link.
+export function linkArtist(template: string): string {
+  return template.replace(new RegExp(ARTIST_VARIABLE, 'g'), '{{artistLink}}');
 }
 
 export function appendCustomFields(
@@ -101,10 +114,23 @@ export function appendCustomFields(
 }
 
 // Builds the template a default-template user was effectively getting:
-// the default, their tags in place of the empty list, and their custom fields.
+// the default, their tags in place of the empty list, artist links if they
+// were on, and their custom fields.
 export function buildMigratedTemplate(legacy: LegacySettings): string {
-  const withTags = DEFAULT_NOTE_TEMPLATE.replace(/^tags: \[\]$/m, `tags: ${yamlList(legacyTags(legacy))}`);
-  return appendCustomFields(withTags, legacyCustomFields(legacy));
+  let template = DEFAULT_NOTE_TEMPLATE.replace(/^tags: \[\]$/m, `tags: ${yamlList(legacyTags(legacy))}`);
+  if (legacy.wikiLinkArtist) template = linkArtist(template);
+  return appendCustomFields(template, legacyCustomFields(legacy));
+}
+
+// Rewrites a user's own template so it renders as it did with the old
+// settings. Custom fields were never applied to user templates, so only tags
+// and artist links matter. Returns the template unchanged if neither applies.
+export function updateUserTemplate(template: string, legacy: LegacySettings): string {
+  let updated = template;
+  const tags = legacyTags(legacy);
+  if (tags.length > 0) updated = bakeTags(updated, tags);
+  if (legacy.wikiLinkArtist) updated = linkArtist(updated);
+  return updated;
 }
 
 export async function planMigration(
@@ -127,12 +153,10 @@ export async function planMigration(
     return { kind: 'create-template', content: buildMigratedTemplate(legacy) };
   }
 
-  // Custom fields were never applied to a user template, so only tags matter,
-  // and only if the template actually uses them.
-  const tags = legacyTags(legacy);
-  if (tags.length === 0 || !TAGS_VARIABLE.test(userTemplate)) return { kind: 'none' };
+  const updated = updateUserTemplate(userTemplate, legacy);
+  if (updated === userTemplate) return { kind: 'none' };
 
   const file = app.vault.getAbstractFileByPath(templateFile);
   if (!(file instanceof TFile)) return { kind: 'none' };
-  return { kind: 'update-template', file, content: bakeTags(userTemplate, tags) };
+  return { kind: 'update-template', file, content: updated };
 }

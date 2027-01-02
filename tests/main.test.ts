@@ -265,12 +265,12 @@ async function makePluginWithData(app: ReturnType<typeof makeApp>, data: Record<
   return { plugin, saved };
 }
 
-const OLD_KEYS = ['templateMode', 'customFields', 'tags'];
+const OLD_KEYS = ['templateMode', 'customFields', 'tags', 'wikiLinkArtist'];
 
 describe('loadSettings', () => {
   it('silently drops old settings that never affected notes', async () => {
     const { plugin, saved } = await makePluginWithData(makeApp(), {
-      folder: 'Music', templateMode: 'custom-fields', customFields: [], tags: '',
+      folder: 'Music', templateMode: 'custom-fields', customFields: [], tags: '', wikiLinkArtist: false,
     });
     expect(plugin.legacy).toBeNull();
     expect(saved).toHaveLength(1);

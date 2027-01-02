@@ -214,18 +214,18 @@ describe('replaceVariables', () => {
     const local = makeRelease({ coverUrl: 'Assets/Radiohead - OK Computer.jpg' });
 
     it('is used for coverLink and coverEmbed', () => {
-      const result = replaceVariables('{{coverLink}} {{coverEmbed}}', local, false, 'Radiohead - OK Computer.jpg');
+      const result = replaceVariables('{{coverLink}} {{coverEmbed}}', local, 'Radiohead - OK Computer.jpg');
       expect(result).toBe('"[[Radiohead - OK Computer.jpg]]" ![[Radiohead - OK Computer.jpg]]');
     });
 
     it('does not change coverUrl', () => {
-      expect(replaceVariables('{{coverUrl}}', local, false, 'Radiohead - OK Computer.jpg'))
+      expect(replaceVariables('{{coverUrl}}', local, 'Radiohead - OK Computer.jpg'))
         .toBe('Assets/Radiohead - OK Computer.jpg');
     });
 
     it('is ignored for remote art', () => {
       const remote = makeRelease({ coverUrl: 'https://example.com/cover.jpg' });
-      expect(replaceVariables('{{coverLink}} {{coverEmbed}}', remote, false, 'x.jpg'))
+      expect(replaceVariables('{{coverLink}} {{coverEmbed}}', remote, 'x.jpg'))
         .toBe('"https://example.com/cover.jpg" ![](https://example.com/cover.jpg)');
     });
   });
@@ -263,18 +263,18 @@ describe('replaceVariables', () => {
     expect(result).toBe('artist-abc rg-abc123');
   });
 
-  describe('wikiLinkArtist', () => {
-    it('renders artist as plain text by default', () => {
+  describe('artistLink variable', () => {
+    it('leaves {{artist}} as plain text', () => {
       expect(replaceVariables('{{artist}}', makeRelease())).toBe('Radiohead');
     });
 
-    it('wraps artist in wiki-link brackets when enabled', () => {
-      expect(replaceVariables('{{artist}}', makeRelease(), true)).toBe('"[[Radiohead]]"');
+    it('renders {{artistLink}} as a quoted wikilink', () => {
+      expect(replaceVariables('{{artistLink}}', makeRelease())).toBe('"[[Radiohead]]"');
     });
 
-    it('quotes wiki-link when artist name contains YAML-special chars', () => {
+    it('quotes the wikilink when the artist name contains YAML-special chars', () => {
       const release = makeRelease({ artist: 'AC/DC' });
-      expect(replaceVariables('{{artist}}', release, true)).toBe('"[[AC/DC]]"');
+      expect(replaceVariables('{{artistLink}}', release)).toBe('"[[AC/DC]]"');
     });
   });
 });

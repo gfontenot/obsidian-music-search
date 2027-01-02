@@ -67,7 +67,6 @@ export function yamlList(items: string[]): string {
 export function replaceVariables(
   template: string,
   release: Release,
-  wikiLinkArtist = false,
   coverLinktext?: string,
 ): string {
 
@@ -105,7 +104,8 @@ export function replaceVariables(
     trackCount: String(release.trackCount),
     // Scalar values — escaped so they're safe in YAML frontmatter
     title: toYamlScalar(release.title),
-    artist: wikiLinkArtist ? toYamlScalar(`[[${release.artist}]]`) : toYamlScalar(release.artist),
+    artist: toYamlScalar(release.artist),
+    artistLink: toYamlScalar(`[[${release.artist}]]`),
     artistMbid: toYamlScalar(release.artistMbid),
     date: toYamlScalar(release.date),
     year: toYamlScalar(release.year),

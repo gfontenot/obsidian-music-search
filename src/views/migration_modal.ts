@@ -19,10 +19,11 @@ import { LegacySettings, MigrationPlan, legacyCustomFields, legacyTags } from '.
 
 export type MigrationChoice = 'migrate' | 'discard' | 'cancel';
 
-// Lists the old custom fields and tags in `el`, so the user can see what's
+// Lists the old settings that the plan moves, so the user can see what's
 // being migrated now that the settings UI for them is gone.
-export function renderLegacySummary(el: HTMLElement, legacy: LegacySettings) {
-  const fields = legacyCustomFields(legacy);
+export function renderLegacySummary(el: HTMLElement, legacy: LegacySettings, plan: MigrationPlan) {
+  // Custom fields were never applied to a user's own template.
+  const fields = plan.kind === 'create-template' ? legacyCustomFields(legacy) : [];
   const tags = legacyTags(legacy);
   const list = el.createEl('ul');
   if (fields.length > 0) {
@@ -35,14 +36,17 @@ export function renderLegacySummary(el: HTMLElement, legacy: LegacySettings) {
   if (tags.length > 0) {
     list.createEl('li', { text: `Tags: ${tags.join(', ')}` });
   }
+  if (legacy.wikiLinkArtist) {
+    list.createEl('li', { text: 'Link artist name: on. {{artist}} becomes {{artistLink}}.' });
+  }
 }
 
 export function describePlan(plan: MigrationPlan): string {
   switch (plan.kind) {
     case 'create-template':
-      return 'Custom fields and tags are now set in a template file. Migrating creates a template file that contains them, so your notes stay the same.';
+      return 'These settings are now set in a template file instead. Migrating creates a template file that contains them, so your notes stay the same.';
     case 'update-template':
-      return `The {{tags}} variable is being removed. Migrating replaces {{tags}} in "${plan.file.path}" with your tags, so your notes stay the same.`;
+      return `These settings are now set in your template instead. Migrating updates "${plan.file.path}" to include them, so your notes stay the same.`;
     case 'none':
       return 'Your old settings no longer affect your notes, so they can be removed.';
   }
@@ -70,7 +74,7 @@ export class MigrationModal extends Modal {
     const { contentEl } = this;
     contentEl.createEl('h2', { text: 'Migrate old settings' });
     contentEl.createEl('p', { text: describePlan(this.plan) });
-    renderLegacySummary(contentEl, this.legacy);
+    renderLegacySummary(contentEl, this.legacy, this.plan);
 
     new Setting(contentEl)
       .addButton(btn => btn

@@ -144,7 +144,7 @@ export default class MusicSearchPlugin extends Plugin {
           return false;
         }
         await this.finishMigration();
-        new Notice(`Added your tags to ${plan.file.path}`);
+        new Notice(`Moved your old settings into ${plan.file.path}`);
         return true;
       case 'create-template': {
         const path = await this.writeTemplateFile(plan.content);
@@ -317,7 +317,7 @@ export default class MusicSearchPlugin extends Plugin {
     );
 
     const render = (rel: Release, notePath: string) => replaceVariables(
-      templateContent, rel, this.settings.wikiLinkArtist, this.coverLinktext(rel.coverUrl, notePath),
+      templateContent, rel, this.coverLinktext(rel.coverUrl, notePath),
     );
     let noteContent = render(releaseForNote, filePath);
 

@@ -26,7 +26,6 @@ export interface MusicSearchSettings {
   openNewNote: boolean;
   showCoverInSearch: boolean;
   editionSelection: boolean;
-  wikiLinkArtist: boolean;
 }
 
 export const DEFAULT_SETTINGS: MusicSearchSettings = {
@@ -37,7 +36,6 @@ export const DEFAULT_SETTINGS: MusicSearchSettings = {
   openNewNote: true,
   showCoverInSearch: true,
   editionSelection: true,
-  wikiLinkArtist: false,
 };
 
 abstract class PathSuggest<T extends TFile | TFolder> extends AbstractInputSuggest<T> {
@@ -211,17 +209,6 @@ export class MusicSearchSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         }));
 
-    // Wiki-link artist
-    new Setting(containerEl)
-      .setName('Link artist name')
-      .setDesc('Wrap the artist name in [[...]] to create an Obsidian wiki-link in the generated note.')
-      .addToggle(toggle => toggle
-        .setValue(this.plugin.settings.wikiLinkArtist)
-        .onChange(async (value) => {
-          this.plugin.settings.wikiLinkArtist = value;
-          await this.plugin.saveSettings();
-        }));
-
     // Template variables reference
     new Setting(containerEl).setName('Available template variables').setHeading();
 
@@ -235,6 +222,7 @@ export class MusicSearchSettingTab extends PluginSettingTab {
     const variables: [string, string, string][] = [
       ['{{title}}', 'string', 'Album/release title'],
       ['{{artist}}', 'string', 'Artist name(s)'],
+      ['{{artistLink}}', 'string', 'Artist name as a wikilink ("[[Radiohead]]"). Use in frontmatter.'],
       ['{{artistMbid}}', 'string', 'Artist MusicBrainz ID'],
       ['{{year}}', 'string', 'First release year (e.g. "1997")'],
       ['{{date}}', 'string', 'First release date (e.g. "1997-05-21")'],
@@ -280,7 +268,7 @@ export class MusicSearchSettingTab extends PluginSettingTab {
     if (!plan || !legacy) return;
 
     el.createEl('p', { text: describePlan(plan) });
-    renderLegacySummary(el, legacy);
+    renderLegacySummary(el, legacy, plan);
     new Setting(el)
       .setName('Migrate old settings')
       .addButton(btn => btn

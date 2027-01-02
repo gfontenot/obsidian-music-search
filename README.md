@@ -38,12 +38,12 @@ To customise notes, click **Create** next to **Create template file** in setting
 
 To add tags or extra frontmatter fields to every note, add them to your template file, e.g. `tags: [music, albums]`.
 
-#### Upgrading from custom fields and tags settings
+#### Upgrading from custom fields, tags, and link artist name settings
 
-Earlier versions had separate **Custom fields** and **Tags** settings. If you used them, you'll be asked to migrate the next time you search, or you can migrate from the **Note template** section in settings:
+Earlier versions had separate **Custom fields**, **Tags**, and **Link artist name** settings. If you used them, you'll be asked to migrate the next time you search, or you can migrate from the **Note template** section in settings:
 
-- If you were using the default template, migrating creates a template file containing your custom fields and tags.
-- If you were using your own template file with `{{tags}}` in it, migrating replaces `{{tags}}` with your tags.
+- If you were using the default template, migrating creates a template file containing your custom fields, tags, and `{{artistLink}}` if you had artist links on.
+- If you were using your own template file, migrating replaces `{{tags}}` with your tags, and `{{artist}}` with `{{artistLink}}` if you had artist links on.
 
 Either way, your notes come out the same as before. You can also discard the old settings instead.
 
@@ -53,6 +53,7 @@ Either way, your notes come out the same as before. You can also discard the old
 |---|---|---|
 | `{{title}}` | string | Album/release title |
 | `{{artist}}` | string | Artist name(s) |
+| `{{artistLink}}` | string | Artist name as a wikilink (`"[[Radiohead]]"`) — use in frontmatter |
 | `{{artistMbid}}` | string | Artist MusicBrainz ID |
 | `{{year}}` | string | First release year (e.g. `"1997"`) |
 | `{{date}}` | string | First release date (e.g. `1997-05-21`) |
