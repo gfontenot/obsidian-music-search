@@ -84,6 +84,16 @@ interface MBReleaseStub {
   disambiguation?: string;
 }
 
+interface MBLabelInfo {
+  label?: { name?: string } | null;
+  'catalog-number'?: string | null;
+}
+
+interface MBReleaseDetail extends MBReleaseStub {
+  barcode?: string | null;
+  'label-info'?: MBLabelInfo[];
+}
+
 interface MBArtistCredit {
   artist: {
     id: string;
@@ -316,11 +326,15 @@ export async function getReleaseDetails(releaseGroupMbid: string, existingCoverU
 
   let tracks: Track[] = [];
   let trackCount = 0;
+  let editionDetails: EditionDetails = {
+    country: '', status: '', barcode: '', format: '', label: '', catalogNumber: '',
+  };
 
   if (primaryRelease) {
-    const releaseUrl = `${MB_API_BASE}/release/${primaryRelease.id}?fmt=json&inc=recordings`;
-    const releaseData = await mbFetch(releaseUrl) as MBReleaseStub & { media?: MBMedium[] };
+    const releaseUrl = `${MB_API_BASE}/release/${primaryRelease.id}?fmt=json&inc=recordings+labels`;
+    const releaseData = await mbFetch(releaseUrl) as MBReleaseDetail;
     const media = releaseData.media || [];
+    editionDetails = mapEditionDetails(releaseData);
 
     trackCount = media.reduce((sum, m) => sum + (m['track-count'] || 0), 0);
 
@@ -351,7 +365,35 @@ export async function getReleaseDetails(releaseGroupMbid: string, existingCoverU
   }
 
   const release = await mapMBReleaseGroup(data, coverUrl);
-  return { ...release, tracks, trackCount: trackCount || release.trackCount, discogsUrl, wikipediaUrl };
+  return {
+    ...release,
+    ...editionDetails,
+    tracks,
+    trackCount: trackCount || release.trackCount,
+    discogsUrl,
+    wikipediaUrl,
+  };
+}
+
+type EditionDetails = Pick<Release, 'country' | 'status' | 'barcode' | 'format' | 'label' | 'catalogNumber'>;
+
+// Joins the distinct, non-empty values, e.g. for a release on several labels.
+function joinUnique(values: (string | null | undefined)[]): string {
+  return Array.from(new Set(values.map(v => v?.trim()).filter((v): v is string => !!v))).join(', ');
+}
+
+// Details that belong to the chosen edition rather than the release group.
+function mapEditionDetails(r: MBReleaseDetail): EditionDetails {
+  const media = r.media || [];
+  const labelInfo = r['label-info'] || [];
+  return {
+    country: r.country || '',
+    status: r.status || '',
+    barcode: r.barcode || '',
+    format: media.length > 0 ? deriveFormat(media) : '',
+    label: joinUnique(labelInfo.map(li => li.label?.name)),
+    catalogNumber: joinUnique(labelInfo.map(li => li['catalog-number'])),
+  };
 }
 
 function extractUrlRelation(relations: MBUrlRelation[], type: string): string {

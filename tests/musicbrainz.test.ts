@@ -284,6 +284,110 @@ describe('getReleaseDetails', () => {
     expect(r.trackCount).toBe(2);
   });
 
+  describe('edition details', () => {
+    it('requests labels with the edition', async () => {
+      setupFetch({
+        '/release-group/rg-001': RELEASE_GROUP_WITH_RELEASES,
+        '/release/rel-001': RELEASE_DETAIL,
+      });
+
+      await getReleaseDetails('rg-001');
+
+      const calls: string[] = mockFetch.mock.calls.map((c: [string]) => c[0]);
+      const releaseFetch = calls.find(u => u.includes('/release/rel-001'));
+      expect(releaseFetch).toContain('inc=recordings+labels');
+    });
+
+    it('fills in country, status, barcode, format, label, and catalog number', async () => {
+      setupFetch({
+        '/release-group/rg-001': RELEASE_GROUP_WITH_RELEASES,
+        '/release/rel-001': { ...RELEASE_DETAIL, country: 'GB', status: 'Official', barcode: '724385522925' },
+      });
+
+      const r = await getReleaseDetails('rg-001');
+      expect(r.country).toBe('GB');
+      expect(r.status).toBe('Official');
+      expect(r.barcode).toBe('724385522925');
+      expect(r.format).toBe('CD');
+      expect(r.label).toBe('Parlophone');
+      expect(r.catalogNumber).toBe('NODATA 01');
+    });
+
+    it('joins multiple labels and catalog numbers without duplicates', async () => {
+      setupFetch({
+        '/release-group/rg-001': RELEASE_GROUP_WITH_RELEASES,
+        '/release/rel-001': {
+          ...RELEASE_DETAIL,
+          'label-info': [
+            { label: { name: 'Parlophone' }, 'catalog-number': 'NODATA 01' },
+            { label: { name: 'Capitol' }, 'catalog-number': 'CDP 7243 8 55229 2 5' },
+            { label: { name: 'Parlophone' }, 'catalog-number': 'NODATA 01' },
+          ],
+        },
+      });
+
+      const r = await getReleaseDetails('rg-001');
+      expect(r.label).toBe('Parlophone, Capitol');
+      expect(r.catalogNumber).toBe('NODATA 01, CDP 7243 8 55229 2 5');
+    });
+
+    it('describes multi-disc and mixed-format editions', async () => {
+      setupFetch({
+        '/release-group/rg-001': RELEASE_GROUP_WITH_RELEASES,
+        '/release/rel-001': {
+          ...RELEASE_DETAIL,
+          media: [
+            { format: '12" Vinyl', 'track-count': 1, tracks: [] },
+            { format: '12" Vinyl', 'track-count': 1, tracks: [] },
+            { format: 'CD', 'track-count': 1, tracks: [] },
+          ],
+        },
+      });
+
+      const r = await getReleaseDetails('rg-001');
+      expect(r.format).toBe('2× 12" Vinyl + CD');
+    });
+
+    it('leaves missing details empty', async () => {
+      setupFetch({
+        '/release-group/rg-001': RELEASE_GROUP_WITH_RELEASES,
+        '/release/rel-001': {
+          id: 'rel-001',
+          title: 'OK Computer',
+          barcode: null,
+          'label-info': [{ label: null, 'catalog-number': null }],
+          media: [],
+        },
+      });
+
+      const r = await getReleaseDetails('rg-001');
+      expect(r.country).toBe('');
+      expect(r.status).toBe('');
+      expect(r.barcode).toBe('');
+      expect(r.format).toBe('');
+      expect(r.label).toBe('');
+      expect(r.catalogNumber).toBe('');
+    });
+
+    it('uses the selected edition', async () => {
+      setupFetch({
+        '/release-group/rg-001': RELEASE_GROUP_WITH_RELEASES,
+        '/release/rel-002': {
+          id: 'rel-002',
+          title: 'OK Computer',
+          country: 'US',
+          'label-info': [{ label: { name: 'Capitol' }, 'catalog-number': 'C1 55229' }],
+          media: [{ format: '12" Vinyl', 'track-count': 1, tracks: [] }],
+        },
+      });
+
+      const r = await getReleaseDetails('rg-001', '', 'rel-002');
+      expect(r.country).toBe('US');
+      expect(r.label).toBe('Capitol');
+      expect(r.format).toBe('12" Vinyl');
+    });
+  });
+
   it('picks the earliest official release', async () => {
     // rel-001 (1997-05-21) should be picked over rel-002 (1997-06-01)
     setupFetch({
