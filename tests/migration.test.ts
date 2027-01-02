@@ -112,6 +112,12 @@ describe('buildMigratedTemplate', () => {
     expect(result).not.toContain('{{tags}}');
   });
 
+  it('keeps {{coverUrl}} for album-art, as the old default template had', () => {
+    const result = buildMigratedTemplate({ tags: 'music' });
+    expect(result).toContain('album-art: {{coverUrl}}\n');
+    expect(result).not.toContain('{{coverLink}}');
+  });
+
   it('keeps the default tags line when there are no tags', () => {
     const result = buildMigratedTemplate({ customFields: [{ name: 'owned', value: 'false' }] });
     expect(result).toContain('tags: []\n');

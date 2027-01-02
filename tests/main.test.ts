@@ -454,8 +454,7 @@ describe('cover art links', () => {
     expect(app.metadataCache.fileToLinktext).toHaveBeenCalledWith(art, 'Music/Radiohead - OK Computer.md');
     const [, content] = app.vault.create.mock.calls[0] as [string, string];
     expect(content).toContain('![[Radiohead - OK Computer.jpg]]');
-    // {{coverUrl}} stays the full path
-    expect(content).toContain('album-art: Art/Radiohead - OK Computer.jpg');
+    expect(content).toContain('album-art: "[[Radiohead - OK Computer.jpg]]"');
   });
 
   it('uses the full path when Obsidian says the name is not unique', async () => {

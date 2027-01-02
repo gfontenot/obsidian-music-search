@@ -115,9 +115,12 @@ export function appendCustomFields(
 
 // Builds the template a default-template user was effectively getting:
 // the default, their tags in place of the empty list, artist links if they
-// were on, and their custom fields.
+// were on, and their custom fields. The old default used {{coverUrl}} for
+// album-art, so keep that too.
 export function buildMigratedTemplate(legacy: LegacySettings): string {
-  let template = DEFAULT_NOTE_TEMPLATE.replace(/^tags: \[\]$/m, `tags: ${yamlList(legacyTags(legacy))}`);
+  let template = DEFAULT_NOTE_TEMPLATE
+    .replace(/^tags: \[\]$/m, `tags: ${yamlList(legacyTags(legacy))}`)
+    .replace(/^album-art: \{\{coverLink\}\}$/m, 'album-art: {{coverUrl}}');
   if (legacy.wikiLinkArtist) template = linkArtist(template);
   return appendCustomFields(template, legacyCustomFields(legacy));
 }

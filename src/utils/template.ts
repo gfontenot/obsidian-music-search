@@ -22,7 +22,7 @@ tags: []
 artist: {{artist}}
 title: {{title}}
 genres: {{genres}}
-album-art: {{coverUrl}}
+album-art: {{coverLink}}
 album-type: {{releaseType}}
 track-count: {{trackCount}}
 release-date: {{date}}

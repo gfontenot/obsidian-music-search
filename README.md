@@ -88,7 +88,7 @@ title: OK Computer
 genres:
   - alternative rock
   - art rock
-album-art: "https://coverartarchive.org/..."
+album-art: "[[Radiohead - OK Computer.jpg]]"
 album-type: Album
 track-count: 12
 release-date: 1997-05-21
