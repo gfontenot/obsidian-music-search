@@ -286,6 +286,36 @@ describe('loadSettings', () => {
     expect(saved[0]).toHaveProperty('tags', 'music');
   });
 
+  it('clears a template path that custom-fields mode ignored', async () => {
+    const { plugin, saved } = await makePluginWithData(makeApp(), {
+      templateMode: 'custom-fields', templateFile: 'Old.md', customFields: [], tags: '',
+    });
+    expect(plugin.settings.templateFile).toBe('');
+    expect(saved[0]).toHaveProperty('templateFile', '');
+  });
+
+  it('clears the ignored template path even while a migration is pending', async () => {
+    mockMigrationChoice = 'discard';
+    const { plugin } = await makePluginWithData(makeApp(), {
+      templateMode: 'custom-fields', templateFile: 'Old.md', tags: 'music',
+    });
+    expect(plugin.settings.templateFile).toBe('');
+    await plugin.ensureMigrated();
+    expect(plugin.settings.templateFile).toBe('');
+  });
+
+  it('keeps the template path in template-file mode', async () => {
+    const { plugin } = await makePluginWithData(makeApp(), {
+      templateMode: 'template-file', templateFile: 'T.md', customFields: [], tags: '',
+    });
+    expect(plugin.settings.templateFile).toBe('T.md');
+  });
+
+  it('keeps the template path when there were no old settings', async () => {
+    const { plugin } = await makePluginWithData(makeApp(), { templateFile: 'T.md' });
+    expect(plugin.settings.templateFile).toBe('T.md');
+  });
+
   it('does not save when there were no old settings', async () => {
     const { saved } = await makePluginWithData(makeApp(), { folder: 'Music' });
     expect(saved).toHaveLength(0);

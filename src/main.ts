@@ -74,6 +74,13 @@ export default class MusicSearchPlugin extends Plugin {
     for (const key of LEGACY_KEYS) delete data[key];
     this.settings = Object.assign({}, DEFAULT_SETTINGS, data as Partial<MusicSearchSettings>);
 
+    // Before templates, a template file path was ignored unless template-file
+    // mode was chosen. Now any path is used, so clear a leftover one to keep
+    // these users on the default template.
+    if (this.legacy && this.legacy.templateMode !== 'template-file') {
+      this.settings.templateFile = '';
+    }
+
     // Old settings that never changed any note can be dropped without asking.
     if (this.legacy && !hasLegacyCustomisations(this.legacy)) {
       this.legacy = null;
