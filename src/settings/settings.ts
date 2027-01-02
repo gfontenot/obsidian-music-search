@@ -109,7 +109,7 @@ export class MusicSearchSettingTab extends PluginSettingTab {
     // File name template
     new Setting(containerEl)
       .setName('Note file name template')
-      .setDesc('Template for the note file name. Available: {{title}}, {{artist}}, {{year}}, {{date}}, {{format}}, {{label}}')
+      .setDesc('Template for the note file name. Available: {{title}}, {{artist}}, {{artistMbid}}, {{year}}, {{date}}, {{releaseType}}, {{disambiguation}}, {{mbid}}, {{releaseGroupMbid}}, {{format}}, {{label}}, {{catalogNumber}}, {{country}}, {{barcode}}, {{status}}, {{DATE}}, and {{DATE:FORMAT}}. Characters that are not allowed in file names or links are removed.')
       .addText(text => text
         .setPlaceholder('{{artist}} - {{title}} ({{year}})')
         .setValue(this.plugin.settings.fileNameTemplate)
