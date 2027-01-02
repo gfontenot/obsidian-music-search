@@ -94,9 +94,20 @@ export default class MusicSearchPlugin extends Plugin {
   // Runs before anything that depends on the template. Returns false if the
   // user cancelled, in which case the caller should stop.
   async ensureMigrated(): Promise<boolean> {
-    if (!this.legacy) return true;
+    const plan = await this.pendingMigration();
+    return plan ? this.promptMigration(plan) : true;
+  }
+
+  // The migration the user still needs to decide on, or null if there isn't
+  // one. Old settings that don't affect any note are removed silently.
+  async pendingMigration(): Promise<MigrationPlan | null> {
+    if (!this.legacy) return null;
     const plan = await planMigration(this.app, this.legacy, this.settings.templateFile);
-    return this.promptMigration(plan);
+    if (plan.kind === 'none') {
+      await this.finishMigration();
+      return null;
+    }
+    return plan;
   }
 
   private async promptMigration(plan: MigrationPlan): Promise<boolean> {

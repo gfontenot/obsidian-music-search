@@ -471,3 +471,35 @@ describe('cover art links', () => {
     expect(content).toContain('![](https://example.com/cover.jpg)');
   });
 });
+
+describe('pendingMigration', () => {
+  it('returns null and silently removes old settings that do not affect notes', async () => {
+    const { MigrationModal } = await import('../src/views/migration_modal');
+    (MigrationModal as unknown as jest.Mock).mockClear();
+    const app = makeApp();
+    app.vault.getAbstractFileByPath = jest.fn().mockReturnValue(makeTFile('T.md'));
+    app.vault.read = jest.fn().mockResolvedValue('title: {{title}}');
+    const { plugin, saved } = await makePluginWithData(app, {
+      templateMode: 'template-file',
+      templateFile: 'T.md',
+      customFields: [{ name: 'owned', value: 'false' }],
+    });
+
+    expect(await plugin.pendingMigration()).toBeNull();
+    expect(plugin.legacy).toBeNull();
+    for (const key of OLD_KEYS) expect(saved[saved.length - 1]).not.toHaveProperty(key);
+    expect(MigrationModal).not.toHaveBeenCalled();
+  });
+
+  it('returns the plan and keeps old settings when there is something to migrate', async () => {
+    const { plugin } = await makePluginWithData(makeApp(), { tags: 'music' });
+    const plan = await plugin.pendingMigration();
+    expect(plan?.kind).toBe('create-template');
+    expect(plugin.legacy).not.toBeNull();
+  });
+
+  it('returns null when already migrated', async () => {
+    const { plugin } = await makePluginWithData(makeApp(), {});
+    expect(await plugin.pendingMigration()).toBeNull();
+  });
+});

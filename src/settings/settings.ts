@@ -16,7 +16,7 @@
 
 import { AbstractInputSuggest, App, PluginSettingTab, Setting, TFile, TFolder } from 'obsidian';
 import type MusicSearchPlugin from '../main';
-import { renderLegacySummary } from '../views/migration_modal';
+import { describePlan, renderLegacySummary } from '../views/migration_modal';
 
 export interface MusicSearchSettings {
   folder: string;
@@ -123,30 +123,12 @@ export class MusicSearchSettingTab extends PluginSettingTab {
     // Note template
     new Setting(containerEl).setName('Note template').setHeading();
 
-    if (this.plugin.legacy) {
-      const legacyEl = containerEl.createDiv();
-      legacyEl.createEl('p', {
-        text: 'Custom fields and tags are no longer separate settings. They are set in a template file instead. You still have old settings that need to be moved:',
-      });
-      renderLegacySummary(legacyEl, this.plugin.legacy);
-      new Setting(legacyEl)
-        .setName('Migrate old settings')
-        .setDesc('Migrating moves them into a template file so your notes stay the same.')
-        .addButton(btn => btn
-          .setButtonText('Discard')
-          .setWarning()
-          .onClick(async () => {
-            await this.plugin.migrateFromSettings('discard');
-            this.display();
-          }))
-        .addButton(btn => btn
-          .setButtonText('Migrate')
-          .setCta()
-          .onClick(async () => {
-            await this.plugin.migrateFromSettings('migrate');
-            this.display();
-          }));
-    }
+    // Filled in once we know whether there's a migration to decide on.
+    void this.renderMigration(containerEl.createDiv());
+
+    let createSetting: Setting | undefined;
+    // Only offer to create a template when the user doesn't have one.
+    const refreshCreateSetting = () => createSetting?.settingEl.toggle(!this.hasTemplateFile());
 
     new Setting(containerEl)
       .setName('Template file')
@@ -154,6 +136,7 @@ export class MusicSearchSettingTab extends PluginSettingTab {
       .addText(text => {
         new FileSuggest(this.app, text.inputEl, (value) => {
           this.plugin.settings.templateFile = value.trim();
+          refreshCreateSetting();
           void this.plugin.saveSettings();
         });
         text
@@ -161,11 +144,12 @@ export class MusicSearchSettingTab extends PluginSettingTab {
           .setValue(this.plugin.settings.templateFile)
           .onChange(async (value) => {
             this.plugin.settings.templateFile = value.trim();
+            refreshCreateSetting();
             await this.plugin.saveSettings();
           });
       });
 
-    new Setting(containerEl)
+    createSetting = new Setting(containerEl)
       .setName('Create template file')
       .setDesc('Save the default template to a file in your vault as a starting point, and use it as your template.')
       .addButton(btn => btn
@@ -174,6 +158,7 @@ export class MusicSearchSettingTab extends PluginSettingTab {
           await this.plugin.createTemplateFromDefault();
           this.display();
         }));
+    refreshCreateSetting();
 
     // Open new note
     new Setting(containerEl)
@@ -282,5 +267,35 @@ export class MusicSearchSettingTab extends PluginSettingTab {
     containerEl.createEl('p', {
       text: 'The default template generates a note with YAML frontmatter containing all available data and the full track list. It is used when no template file is set. To customise it, create a template file and edit it.',
     });
+  }
+
+  private hasTemplateFile(): boolean {
+    const path = this.plugin.settings.templateFile;
+    return !!path && this.app.vault.getAbstractFileByPath(path) instanceof TFile;
+  }
+
+  private async renderMigration(el: HTMLElement) {
+    const plan = await this.plugin.pendingMigration();
+    const legacy = this.plugin.legacy;
+    if (!plan || !legacy) return;
+
+    el.createEl('p', { text: describePlan(plan) });
+    renderLegacySummary(el, legacy);
+    new Setting(el)
+      .setName('Migrate old settings')
+      .addButton(btn => btn
+        .setButtonText('Discard')
+        .setWarning()
+        .onClick(async () => {
+          await this.plugin.migrateFromSettings('discard');
+          this.display();
+        }))
+      .addButton(btn => btn
+        .setButtonText('Migrate')
+        .setCta()
+        .onClick(async () => {
+          await this.plugin.migrateFromSettings('migrate');
+          this.display();
+        }));
   }
 }
