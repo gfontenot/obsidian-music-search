@@ -26,7 +26,7 @@ The plugin fetches full release details and creates a note in your configured fo
 | Note destination folder | Where new notes are saved. Leave empty for the vault root. |
 | Note file name template | Template for the note filename. Supports all `{{variables}}`. Default: `{{artist}} - {{title}}` |
 | Template file | Markdown file in your vault used as the note template. Leave empty to use the default template. |
-| Album art folder | Folder to save downloaded cover images. When set, `{{coverUrl}}` and `{{coverEmbed}}` resolve to the local vault path instead of a remote URL. Leave empty to use remote URLs. |
+| Album art folder | Folder to save downloaded cover images. When set, `{{coverUrl}}` resolves to the local vault path, and `{{coverLink}}` and `{{coverEmbed}}` link to the local file instead of a remote URL. Leave empty to use remote URLs. |
 | Open note after creation | Automatically open the newly created note. |
 | Show cover art in search results | Display album artwork in the release picker. |
 

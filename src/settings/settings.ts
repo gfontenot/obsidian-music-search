@@ -174,7 +174,7 @@ export class MusicSearchSettingTab extends PluginSettingTab {
     // Album art folder
     new Setting(containerEl)
       .setName('Album art folder')
-      .setDesc('Folder to save downloaded cover art. When set, {{coverUrl}} in templates resolves to the local vault path instead of a remote URL. Leave empty to keep remote URLs.')
+      .setDesc('Folder to save downloaded cover art. When set, {{coverUrl}} resolves to the local vault path, and {{coverLink}} and {{coverEmbed}} link to the local file instead of a remote URL. Leave empty to keep remote URLs.')
       .addText(text => {
         new FolderSuggest(this.app, text.inputEl, (value) => {
           this.plugin.settings.artFolder = value.trim();
