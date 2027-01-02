@@ -211,6 +211,10 @@ export class MusicSearchSettingTab extends PluginSettingTab {
 
     // Template variables reference
     new Setting(containerEl).setName('Available template variables').setHeading();
+    containerEl.createEl('p', {
+      text: 'Variables described as "Edition" come from the edition you pick, or from the earliest official edition when edition selection is off.',
+      cls: 'setting-item-description',
+    });
 
     const varTable = containerEl.createEl('table', { cls: 'music-search-var-table' });
 
@@ -240,6 +244,12 @@ export class MusicSearchSettingTab extends PluginSettingTab {
       ['{{wikipediaUrl}}', 'string', 'Wikipedia article URL'],
       ['{{releaseType}}', 'string', 'Release type (Album, Single, EP, etc.)'],
       ['{{disambiguation}}', 'string', 'Disambiguation comment'],
+      ['{{format}}', 'string', 'Edition format, e.g. CD or 2× 12" Vinyl + CD'],
+      ['{{label}}', 'string', 'Edition record label(s), comma-separated'],
+      ['{{catalogNumber}}', 'string', 'Edition catalog number(s), comma-separated'],
+      ['{{country}}', 'string', 'Edition release country code (e.g. "GB")'],
+      ['{{barcode}}', 'string', 'Edition barcode'],
+      ['{{status}}', 'string', 'Edition status (Official, Promotion, Bootleg, etc.)'],
       ['{{DATE}}', 'string', 'Current date (YYYY-MM-DD). Use {{DATE:FORMAT}} for custom format, e.g. {{DATE:YYYY/MM/DD}}'],
     ];
 

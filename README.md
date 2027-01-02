@@ -51,6 +51,8 @@ Either way, your notes come out the same as before. You can also discard the old
 
 ## Template Variables
 
+Variables starting with "Edition" come from the edition you pick, or from the earliest official edition when edition selection is off.
+
 | Variable | YAML type | Description |
 |---|---|---|
 | `{{title}}` | string | Album/release title |
@@ -73,6 +75,12 @@ Either way, your notes come out the same as before. You can also discard the old
 | `{{wikipediaUrl}}` | string | Wikipedia article URL |
 | `{{releaseType}}` | string | Release type (Album, Single, EP, etc.) |
 | `{{disambiguation}}` | string | Disambiguation comment |
+| `{{format}}` | string | Edition format, e.g. `CD` or `2× 12" Vinyl + CD` |
+| `{{label}}` | string | Edition record label(s), comma-separated |
+| `{{catalogNumber}}` | string | Edition catalog number(s), comma-separated |
+| `{{country}}` | string | Edition release country code (e.g. `GB`) |
+| `{{barcode}}` | string | Edition barcode |
+| `{{status}}` | string | Edition status (Official, Promotion, Bootleg, etc.) |
 | `{{DATE}}` | string | Current date in `YYYY-MM-DD` format |
 | `{{DATE:FORMAT}}` | string | Current date in a custom format, e.g. `{{DATE:DD/MM/YYYY}}`. Tokens: `YYYY`, `MM`, `DD`, `HH`, `mm`, `ss` |
 
