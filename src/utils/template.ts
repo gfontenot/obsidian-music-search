@@ -62,7 +62,14 @@ export function yamlList(items: string[]): string {
     : '[]';
 }
 
-export function replaceVariables(template: string, release: Release, wikiLinkArtist = false): string {
+// coverLinktext is how to refer to local cover art in wikilinks (usually just
+// the file name); it defaults to the art's full vault path.
+export function replaceVariables(
+  template: string,
+  release: Release,
+  wikiLinkArtist = false,
+  coverLinktext?: string,
+): string {
 
   // Build tracklist string
   const trackList = release.tracks.length > 0
@@ -74,11 +81,19 @@ export function replaceVariables(template: string, release: Release, wikiLinkArt
   const genresInline = release.genres.join(', ');
 
   // coverEmbed: Obsidian wikilink for local paths, markdown image for remote URLs
+  const coverIsRemote = /^https?:\/\//.test(release.coverUrl);
+  const coverTarget = coverLinktext || release.coverUrl;
   const coverEmbed = release.coverUrl
-    ? /^https?:\/\//.test(release.coverUrl)
+    ? coverIsRemote
       ? `![](${release.coverUrl})`
-      : `![[${release.coverUrl}]]`
+      : `![[${coverTarget}]]`
     : '';
+
+  // coverLink: wikilink for local paths (for frontmatter), plain URL for remote.
+  // Wikilinks can only point at vault files, so remote art can't be linked.
+  const coverLink = release.coverUrl && !coverIsRemote
+    ? `[[${coverTarget}]]`
+    : release.coverUrl;
 
   const vars: Record<string, string> = {
     // YAML block values — not escaped, must be used as-is in the template
@@ -100,6 +115,7 @@ export function replaceVariables(template: string, release: Release, wikiLinkArt
     format: toYamlScalar(release.format),
     genresInline: toYamlScalar(genresInline),
     coverUrl: toYamlScalar(release.coverUrl),
+    coverLink: toYamlScalar(coverLink),
     mbid: toYamlScalar(release.mbid),
     mbUrl: toYamlScalar(release.mbUrl),
     discogsUrl: toYamlScalar(release.discogsUrl),
@@ -173,5 +189,11 @@ export function makeFileName(template: string, release: Release): string {
     return rawVars[trimmed] ?? '';
   });
 
-  return name.replace(/[\\/:*?"<>|]/g, '').trim();
+  return sanitizeFileName(name);
+}
+
+// Removes characters that aren't allowed in file names on common platforms
+// (\ / : * ? " < > |) or that break Obsidian links to the file (# ^ [ ] |).
+export function sanitizeFileName(name: string): string {
+  return name.replace(/[\\/:*?"<>|#^[\]]/g, '').trim();
 }

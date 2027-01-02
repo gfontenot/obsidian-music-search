@@ -291,8 +291,6 @@ export default class MusicSearchPlugin extends Plugin {
       }
     }
 
-    let noteContent = replaceVariables(templateContent, releaseForNote, this.settings.wikiLinkArtist);
-
     // Determine folder
     const folder = this.settings.folder
       ? normalizePath(this.settings.folder)
@@ -306,6 +304,11 @@ export default class MusicSearchPlugin extends Plugin {
     let filePath = normalizePath(
       folder ? `${folder}/${fileName}.md` : `${fileName}.md`
     );
+
+    const render = (rel: Release, notePath: string) => replaceVariables(
+      templateContent, rel, this.settings.wikiLinkArtist, this.coverLinktext(rel.coverUrl, notePath),
+    );
+    let noteContent = render(releaseForNote, filePath);
 
     // Check if file already exists
     const existing = this.app.vault.getAbstractFileByPath(filePath);
@@ -337,7 +340,7 @@ export default class MusicSearchPlugin extends Plugin {
       if (this.settings.artFolder && release.coverUrl) {
         const localPath = await this.downloadCoverArt(release, fileName);
         const newRelease = localPath ? { ...release, coverUrl: localPath } : release;
-        noteContent = replaceVariables(templateContent, newRelease, this.settings.wikiLinkArtist);
+        noteContent = render(newRelease, filePath);
       }
     }
 
@@ -352,6 +355,16 @@ export default class MusicSearchPlugin extends Plugin {
     } catch (err) {
       new Notice(`Failed to create note: ${errorMessage(err)}`);
     }
+  }
+
+  // How a note at notePath should refer to local cover art in a wikilink:
+  // the bare file name when it's unique in the vault, else the full path.
+  // Undefined for remote or missing art.
+  private coverLinktext(coverPath: string, notePath: string): string | undefined {
+    if (!coverPath || /^https?:\/\//.test(coverPath)) return undefined;
+    const file = this.app.vault.getAbstractFileByPath(coverPath);
+    if (!(file instanceof TFile)) return undefined;
+    return this.app.metadataCache.fileToLinktext(file, notePath);
   }
 
   async downloadCoverArt(release: Release, fileName: string): Promise<string | null> {

@@ -101,6 +101,10 @@ function makeApp(overrides: Record<string, unknown> = {}) {
     workspace: {
       getLeaf: jest.fn().mockReturnValue({ openFile: jest.fn() }),
     },
+    metadataCache: {
+      // Like Obsidian when the file name is unique in the vault
+      fileToLinktext: jest.fn((file: TFile) => file.path.split('/').pop()),
+    },
     ...overrides,
   } as any;
 }
@@ -405,5 +409,65 @@ describe('resolveTemplate', () => {
     app.vault.read = jest.fn().mockResolvedValue('  \n');
     const empty = await makePluginWithData(app, { templateFile: 'T.md' });
     expect(await empty.plugin.resolveTemplate()).toBe(DEFAULT_NOTE_TEMPLATE);
+  });
+});
+
+describe('cover art links', () => {
+  it('links local art by the linktext Obsidian generates for the note', async () => {
+    const art = makeTFile('Art/Radiohead - OK Computer.jpg');
+    const app = makeApp();
+    app.vault.getAbstractFileByPath = jest.fn((p: string) => (p === art.path ? art : null));
+    const { plugin } = await makePluginWithData(app, { folder: 'Music', artFolder: 'Art' });
+
+    await plugin.createNote(makeRelease({ coverUrl: 'https://example.com/cover.jpg' }));
+
+    expect(app.metadataCache.fileToLinktext).toHaveBeenCalledWith(art, 'Music/Radiohead - OK Computer.md');
+    const [, content] = app.vault.create.mock.calls[0] as [string, string];
+    expect(content).toContain('![[Radiohead - OK Computer.jpg]]');
+    // {{coverUrl}} stays the full path
+    expect(content).toContain('album-art: Art/Radiohead - OK Computer.jpg');
+  });
+
+  it('uses the full path when Obsidian says the name is not unique', async () => {
+    const art = makeTFile('Art/Radiohead - OK Computer.jpg');
+    const app = makeApp();
+    app.vault.getAbstractFileByPath = jest.fn((p: string) => (p === art.path ? art : null));
+    app.metadataCache.fileToLinktext = jest.fn((file: TFile) => file.path);
+    const { plugin } = await makePluginWithData(app, { artFolder: 'Art' });
+
+    await plugin.createNote(makeRelease({ coverUrl: 'https://example.com/cover.jpg' }));
+
+    const [, content] = app.vault.create.mock.calls[0] as [string, string];
+    expect(content).toContain('![[Art/Radiohead - OK Computer.jpg]]');
+  });
+
+  it('links the renamed art relative to the renamed note when saving both', async () => {
+    const existingNote = makeTFile('Radiohead - OK Computer.md');
+    const renamedArt = makeTFile('Art/My Custom Name.jpg');
+    const app = makeApp();
+    app.vault.getAbstractFileByPath = jest.fn((p: string) => {
+      if (p === existingNote.path) return existingNote;
+      if (p === renamedArt.path) return renamedArt;
+      return null;
+    });
+    mockDuplicateResult = { action: 'save-both', name: 'My Custom Name' };
+    const { plugin } = await makePluginWithData(app, { artFolder: 'Art' });
+
+    await plugin.createNote(makeRelease({ coverUrl: 'https://example.com/cover.jpg' }));
+
+    expect(app.metadataCache.fileToLinktext).toHaveBeenLastCalledWith(renamedArt, 'My Custom Name.md');
+    const [, content] = app.vault.create.mock.calls[0] as [string, string];
+    expect(content).toContain('![[My Custom Name.jpg]]');
+  });
+
+  it('does not look up linktext for remote art', async () => {
+    const app = makeApp();
+    const { plugin } = await makePluginWithData(app, {});
+
+    await plugin.createNote(makeRelease({ coverUrl: 'https://example.com/cover.jpg' }));
+
+    expect(app.metadataCache.fileToLinktext).not.toHaveBeenCalled();
+    const [, content] = app.vault.create.mock.calls[0] as [string, string];
+    expect(content).toContain('![](https://example.com/cover.jpg)');
   });
 });

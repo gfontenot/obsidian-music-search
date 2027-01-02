@@ -15,6 +15,7 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import { App, Modal, Setting, TextComponent, TFile, normalizePath } from 'obsidian';
+import { sanitizeFileName } from '../utils/template';
 
 export type DuplicateResult =
   | { action: 'ignore' }
@@ -104,7 +105,7 @@ export class DuplicateNoteModal extends Modal {
   }
 
   private trySave(rawName: string, errorEl: HTMLElement) {
-    const name = rawName.trim();
+    const name = sanitizeFileName(rawName);
     if (!name) {
       errorEl.setText('Please enter a name.');
       errorEl.show();

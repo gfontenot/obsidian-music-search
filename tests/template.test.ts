@@ -14,7 +14,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-import { replaceVariables, makeFileName, getTemplateContents, yamlList } from '../src/utils/template';
+import { replaceVariables, makeFileName, getTemplateContents, yamlList, sanitizeFileName } from '../src/utils/template';
 import { Release } from '../src/models/release.model';
 import { App, TFile } from 'obsidian';
 
@@ -187,6 +187,49 @@ describe('replaceVariables', () => {
     });
   });
 
+  describe('coverLink variable', () => {
+    it('renders a quoted wikilink for a local path', () => {
+      const r = makeRelease({ coverUrl: 'Assets/Radiohead - OK Computer.jpg' });
+      expect(replaceVariables('{{coverLink}}', r)).toBe('"[[Assets/Radiohead - OK Computer.jpg]]"');
+    });
+
+    it('keeps YAML-special characters inside the link quoting', () => {
+      const r = makeRelease({ coverUrl: "Assets/Guns N' Roses - Appetite & More.jpg" });
+      expect(replaceVariables('album-art: {{coverLink}}', r))
+        .toBe('album-art: "[[Assets/Guns N\' Roses - Appetite & More.jpg]]"');
+    });
+
+    it('renders the plain URL for remote art', () => {
+      const r = makeRelease({ coverUrl: 'https://example.com/cover.jpg' });
+      expect(replaceVariables('{{coverLink}}', r)).toBe('"https://example.com/cover.jpg"');
+    });
+
+    it('returns empty string when coverUrl is empty', () => {
+      const r = makeRelease({ coverUrl: '' });
+      expect(replaceVariables('{{coverLink}}', r)).toBe('');
+    });
+  });
+
+  describe('coverLinktext argument', () => {
+    const local = makeRelease({ coverUrl: 'Assets/Radiohead - OK Computer.jpg' });
+
+    it('is used for coverLink and coverEmbed', () => {
+      const result = replaceVariables('{{coverLink}} {{coverEmbed}}', local, false, 'Radiohead - OK Computer.jpg');
+      expect(result).toBe('"[[Radiohead - OK Computer.jpg]]" ![[Radiohead - OK Computer.jpg]]');
+    });
+
+    it('does not change coverUrl', () => {
+      expect(replaceVariables('{{coverUrl}}', local, false, 'Radiohead - OK Computer.jpg'))
+        .toBe('Assets/Radiohead - OK Computer.jpg');
+    });
+
+    it('is ignored for remote art', () => {
+      const remote = makeRelease({ coverUrl: 'https://example.com/cover.jpg' });
+      expect(replaceVariables('{{coverLink}} {{coverEmbed}}', remote, false, 'x.jpg'))
+        .toBe('"https://example.com/cover.jpg" ![](https://example.com/cover.jpg)');
+    });
+  });
+
   describe('DATE variable', () => {
     it('substitutes {{DATE}} with current date in YYYY-MM-DD format', () => {
       const result = replaceVariables('{{DATE}}', makeRelease());
@@ -247,8 +290,19 @@ describe('makeFileName', () => {
     expect(name).toBe('ABCDEFGHIJ');
   });
 
+  it('removes characters that break Obsidian links', () => {
+    const release = makeRelease({ title: 'Live [Remastered] #1 ^x' });
+    expect(makeFileName('{{title}}', release)).toBe('Live Remastered 1 x');
+  });
+
   it('trims whitespace from the result', () => {
     expect(makeFileName('  {{title}}  ', makeRelease())).toBe('OK Computer');
+  });
+});
+
+describe('sanitizeFileName', () => {
+  it('removes filesystem and link-breaking characters and trims', () => {
+    expect(sanitizeFileName(' a/b\\c:d*e?f"g<h>i|j#k^l[m]n ')).toBe('abcdefghijklmn');
   });
 });
 

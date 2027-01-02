@@ -61,7 +61,8 @@ Either way, your notes come out the same as before. You can also discard the old
 | `{{genres}}` | string[] | Genres as a YAML list |
 | `{{genresInline}}` | string | Genres as a comma-separated string |
 | `{{coverUrl}}` | string | Cover art URL, or local vault path if art folder is configured |
-| `{{coverEmbed}}` | string | Embedded cover art: `![[path]]` for local files, `![](url)` for remote — use in the note body, not frontmatter |
+| `{{coverLink}}` | string | Cover art as a wikilink (`"[[name.jpg]]"`) when the art folder is configured, or the remote URL otherwise — use in frontmatter. Links use the file name, or the full path if the name isn't unique in your vault |
+| `{{coverEmbed}}` | string | Embedded cover art: `![[name.jpg]]` for local files (the full path if the name isn't unique), `![](url)` for remote — use in the note body, not frontmatter |
 | `{{mbid}}` | string | MusicBrainz release group ID |
 | `{{releaseGroupMbid}}` | string | MusicBrainz release group ID (alias for `{{mbid}}`) |
 | `{{mbUrl}}` | string | MusicBrainz release group URL |
